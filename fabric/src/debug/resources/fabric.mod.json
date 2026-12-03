@@ -5,9 +5,14 @@
   "name": "Animated Player debug harness",
   "environment": "client",
   "entrypoints": {
-    "client": ["dev.hangel.animatedplayer.debug.DebugFabric"]
+    "client": [
+      "dev.hangel.animatedplayer.debug.DebugFabric"
+    ]
   },
   "depends": {
     "animatedplayer": "*"
-  }
+  },
+  "mixins": [
+    "animatedplayer_debug.mixins.json"
+  ]
 }

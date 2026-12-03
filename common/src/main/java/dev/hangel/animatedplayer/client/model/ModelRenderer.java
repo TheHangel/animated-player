@@ -131,7 +131,7 @@ public class ModelRenderer {
         }
         if (this.rotateAngleX != 0.0F || this.rotateAngleY != 0.0F || this.rotateAngleZ != 0.0F) {
             // glRotate Z, then Y, then X — same as the original.
-            poseStack.mulPose(new Quaternionf().rotationZYX(this.rotateAngleZ, this.rotateAngleY, this.rotateAngleX));
+            poseStack.rotate(new Quaternionf().rotationZYX(this.rotateAngleZ, this.rotateAngleY, this.rotateAngleX));
         }
     }
 }

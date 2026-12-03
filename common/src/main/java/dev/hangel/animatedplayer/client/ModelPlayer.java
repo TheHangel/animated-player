@@ -5,23 +5,25 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
-import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.player.PlayerModelPart;
-import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.item.ItemUseAnimation;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -38,7 +40,7 @@ import dev.hangel.animatedplayer.client.model.ModelRenderer;
  * vanilla parts are never drawn, but they are posed to follow the mod's joints so layers from other mods (and the
  * vanilla ones kept: held items, head items, spin attack, bee stingers) land on the animated body.
  */
-public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements ModelBase {
+public class ModelPlayer extends PlayerModel implements ModelBase {
     public final List<ModelRenderer> boxList = new ArrayList<>();
     public int heldItemRight = 0;
     public int aimedBow = 0;
@@ -56,8 +58,11 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
     /** Draw the vanilla parts with their vanilla pose (see {@link ClientProxy#useVanilla}). */
     public boolean vanillaPose;
     public final boolean isArmor;
-    /** Set while vanilla draws the first-person arm, which only needs the vanilla pose. */
-    public static boolean renderingFirstPersonHand;
+    /** The vanilla HumanoidModel inputs the animation reads, taken from the render state in {@link #setupAnim}. */
+    public float attackTime;
+    public boolean riding;
+    public boolean crouching;
+    public float swimAmount;
 
     public ModelRenderer bipedEars;
     public ModelRenderer bipedCloak;
@@ -212,7 +217,8 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         super(root, slimRenderer);
         this.isArmor = armor;
         this.slimRenderer = slimRenderer;
-        this.young = false;
+        // The model is drawn through its root part (Model#renderToBuffer is final): see renderAnimated.
+        ((PartRenderHook.Holder) (Object) root).animatedplayer$setHook(this::renderAnimated);
         this.initBipedParts();
         ModelBox box;
         this.pelvis = new ModelRenderer(this);
@@ -446,11 +452,11 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         if (this.isArmor) {
             return;
         }
-        boolean slim = player.getSkin().model() == PlayerSkin.Model.SLIM;
+        boolean slim = player.getSkin().model() == PlayerModelType.SLIM;
         // The 3D layer would poke through armor pieces, so it is hidden under them.
-        boolean chestArmor = player.getItemBySlot(EquipmentSlot.CHEST).getItem() instanceof ArmorItem;
-        boolean legArmor = player.getItemBySlot(EquipmentSlot.LEGS).getItem() instanceof ArmorItem
-                || player.getItemBySlot(EquipmentSlot.FEET).getItem() instanceof ArmorItem;
+        boolean chestArmor = HumanoidArmorLayer.shouldRender(player.getItemBySlot(EquipmentSlot.CHEST), EquipmentSlot.CHEST);
+        boolean legArmor = HumanoidArmorLayer.shouldRender(player.getItemBySlot(EquipmentSlot.LEGS), EquipmentSlot.LEGS)
+                || HumanoidArmorLayer.shouldRender(player.getItemBySlot(EquipmentSlot.FEET), EquipmentSlot.FEET);
         this.applyLayout(slim, player.isModelPartShown(PlayerModelPart.HAT),
                 !chestArmor && player.isModelPartShown(PlayerModelPart.JACKET),
                 !chestArmor && player.isModelPartShown(PlayerModelPart.RIGHT_SLEEVE),
@@ -530,15 +536,13 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
     }
 
     /** Per-frame state that 1.7.10 set in RenderPlayer before rendering. */
-    @Override
-    public void prepareMobModel(AbstractClientPlayer player, float limbSwing, float limbSwingAmount, float partialTick) {
-        super.prepareMobModel(player, limbSwing, limbSwingAmount, partialTick);
+    private void prepare(AbstractClientPlayer player, float partialTick) {
         this.partialTick = partialTick;
         ItemStack stack = player.getMainHandItem();
         this.heldItemRight = stack.isEmpty() ? 0 : 1;
         boolean usingMainHand = !stack.isEmpty() && player.getUseItemRemainingTicks() > 0 && player.getUsedItemHand() == InteractionHand.MAIN_HAND;
-        this.aimedBow = usingMainHand && stack.getUseAnimation() == UseAnim.BOW ? player.getUseItemRemainingTicks() : 0;
-        this.chargingSpear = usingMainHand && stack.getUseAnimation() == UseAnim.SPEAR;
+        this.aimedBow = usingMainHand && stack.getUseAnimation() == ItemUseAnimation.BOW ? player.getUseItemRemainingTicks() : 0;
+        this.chargingSpear = usingMainHand && stack.getUseAnimation() == ItemUseAnimation.TRIDENT;
         this.updateItemPose(player);
         this.setSkinLayout(player);
     }
@@ -577,52 +581,75 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         }
     }
 
+    /**
+     * Poses the model for one player: called when the player is submitted (before its layers) and again when the
+     * model is drawn, from the render state. The state carries the player (see {@link AnimatedState}).
+     */
     @Override
-    public void setupAnim(AbstractClientPlayer entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
-        // The vanilla parts were moved onto the animated body last frame (syncVanillaParts), and vanilla's setupAnim
-        // does not set every position: start from their rest pose, or a vanilla-drawn player would be dislocated.
-        if (!this.isArmor) {
-            for (ModelPart part : new ModelPart[]{super.head, this.hat, this.body, this.jacket, this.rightArm, this.leftArm,
-                    this.rightSleeve, this.leftSleeve, this.rightLeg, this.leftLeg, this.rightPants, this.leftPants}) {
-                part.resetPose();
-            }
+    public void setupAnim(AvatarRenderState state) {
+        // Model#setupAnim resets every vanilla part to its rest pose first (they were moved onto the animated body).
+        super.setupAnim(state);
+        AnimatedState extra = (AnimatedState) state;
+        this.attackTime = state.swingAnimation;
+        this.riding = state.isPassenger;
+        this.crouching = state.isCrouching;
+        this.swimAmount = state.swimAmount;
+        AnimatedState.Preview preview = extra.animatedplayer$getPreview();
+        if (preview != null) {
+            this.applyPreview(preview);
+            return;
         }
-        super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
-        this.vanillaPose = !this.isArmor && ClientProxy.useVanilla(entity);
-        if (renderingFirstPersonHand || this.vanillaPose) {
+        AbstractClientPlayer entity = extra.animatedplayer$getPlayer();
+        this.vanillaPose = entity == null || extra.animatedplayer$isVanilla();
+        if (this.vanillaPose) {
             return;
         }
         this.entity = entity;
         this.poseData = PlayerData.getPlayerData(entity);
+        this.prepare(entity, extra.animatedplayer$getPartialTick());
         this.foodLevel = entity.getFoodData().getFoodLevel();
         this.ridingMob = entity.getVehicle() instanceof Mob;
-        if (entity.getVehicle() instanceof Boat boat && boat.getControllingPassenger() == entity) {
+        if (entity.getVehicle() instanceof AbstractBoat boat && boat.getControllingPassenger() == entity) {
             // Boat paddle 0 is on the left, 1 on the right.
             this.rowLeft = boat.getRowingTime(0, this.partialTick);
             this.rowRight = boat.getRowingTime(1, this.partialTick);
         } else {
             this.rowLeft = this.rowRight = Float.NaN;
         }
-        this.limbSwing = limbSwing;
-        this.limbSwingAmount = limbSwingAmount;
-        this.ageInTicks = ageInTicks;
-        this.netHeadYaw = netHeadYaw;
-        this.headPitch = headPitch;
+        this.limbSwing = state.walkAnimationPos;
+        this.limbSwingAmount = state.walkAnimationSpeed;
+        this.ageInTicks = state.ageInTicks;
+        this.netHeadYaw = state.yRot;
+        this.headPitch = state.xRot;
         this.pose();
         if (!this.isArmor) {
             this.syncVanillaParts();
         }
     }
 
-    /** Draws the hierarchy from the pelvis; the joints were posed by {@link #setupAnim}. */
-    @Override
-    public void renderToBuffer(PoseStack poseStack, VertexConsumer consumer, int light, int overlay, int color) {
+    /** The settings screen preview: posed from the preview's own inputs (no player entity). */
+    private void applyPreview(AnimatedState.Preview p) {
+        this.entity = null;
+        this.applyLayout(this.slimRenderer, true, true, true, true, true, true);
+        if (p.vanilla()) {
+            this.poseVanillaPreview(p.data(), p.limbSwing(), p.limbSwingAmount(), p.netHeadYaw(), p.headPitch());
+        } else {
+            this.posePreview(p.data(), p.foodLevel(), p.limbSwing(), p.limbSwingAmount(), p.ageInTicks(), p.netHeadYaw(),
+                    p.headPitch(), p.partialTick(), p.attackTime(), p.holdingItem());
+            this.syncVanillaParts();
+        }
+    }
+
+    /**
+     * Draws the hierarchy from the pelvis, as posed by {@link #setupAnim}; called instead of drawing the vanilla
+     * root part. False to let vanilla draw its parts (vanilla pose).
+     */
+    private boolean renderAnimated(PoseStack poseStack, VertexConsumer consumer, int light, int overlay, int color) {
         if (this.poseData == null) {
-            return;
+            return true;
         }
         if (this.vanillaPose) {
-            super.renderToBuffer(poseStack, consumer, light, overlay, color);
-            return;
+            return false;
         }
         if (!this.isArmor) {
             this.applyVanillaVisibility();
@@ -631,6 +658,21 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         }
         this.pelvis.render(poseStack, consumer, light, overlay, color);
         ModelBox.visiblePixels = null;
+        return true;
+    }
+
+    /** Armor models: only the joints the piece of {@code slot} covers are drawn. */
+    public void showArmorSlot(EquipmentSlot slot) {
+        this.head.showModel = slot == EquipmentSlot.HEAD;
+        this.headwear.showModel = slot == EquipmentSlot.HEAD;
+        this.chest.showModel = slot == EquipmentSlot.CHEST || slot == EquipmentSlot.LEGS || slot == EquipmentSlot.HEAD;
+        this.arm1.showModel = slot == EquipmentSlot.CHEST;
+        this.arm2.showModel = slot == EquipmentSlot.CHEST;
+        boolean legs = slot == EquipmentSlot.LEGS || slot == EquipmentSlot.FEET;
+        this.leg1.showModel = legs;
+        this.leg2.showModel = legs;
+        this.foot1.showModel = legs;
+        this.foot2.showModel = legs;
     }
 
     /**
@@ -639,9 +681,9 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
      * arm; the vanilla offset is undone because ItemInHandLayer applies the modern equivalent right after.
      */
     @Override
-    public void translateToHand(HumanoidArm arm, PoseStack poseStack) {
+    public void translateToHand(AvatarRenderState state, HumanoidArm arm, PoseStack poseStack) {
         if (this.poseData == null || this.isArmor || this.vanillaPose) {
-            super.translateToHand(arm, poseStack);
+            super.translateToHand(state, arm, poseStack);
             return;
         }
         boolean left = arm == HumanoidArm.LEFT;
@@ -707,12 +749,6 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         this.sync(this.leftArm, -1.0F, slimY, this.pelvis, this.chest, this.arm2);
         this.sync(this.rightLeg, 0.1F, 0.0F, this.pelvis, this.leg1, this.leg1.getModel());
         this.sync(this.leftLeg, -0.1F, 0.0F, this.pelvis, this.leg2, this.leg2.getModel());
-        this.hat.copyFrom(super.head);
-        this.jacket.copyFrom(this.body);
-        this.rightSleeve.copyFrom(this.rightArm);
-        this.leftSleeve.copyFrom(this.leftArm);
-        this.rightPants.copyFrom(this.rightLeg);
-        this.leftPants.copyFrom(this.leftLeg);
     }
 
     /** {@code dx, dy}: vanilla pivot in the last joint's frame, in pixels. */
@@ -780,12 +816,6 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         this.leftArm.xRot = Mth.cos(limbSwing * 0.6662F) * limbSwingAmount;
         this.rightLeg.xRot = Mth.cos(limbSwing * 0.6662F) * 1.4F * limbSwingAmount;
         this.leftLeg.xRot = Mth.cos(limbSwing * 0.6662F + PI) * 1.4F * limbSwingAmount;
-        this.hat.copyFrom(super.head);
-        this.jacket.copyFrom(this.body);
-        this.rightSleeve.copyFrom(this.rightArm);
-        this.leftSleeve.copyFrom(this.leftArm);
-        this.rightPants.copyFrom(this.rightLeg);
-        this.leftPants.copyFrom(this.leftLeg);
     }
 
     private static void resetPart(ModelPart part, float x, float y) {

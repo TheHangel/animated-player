@@ -2,13 +2,13 @@ package dev.hangel.animatedplayer.client;
 
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.item.ItemUseAnimation;
 import dev.hangel.animatedplayer.AnimatedPlayer;
 
 public class PlayerData {
@@ -62,14 +62,14 @@ public class PlayerData {
 
     /** Runs every tick until the current skin has been read (instantly for cached skins). */
     public void initTextureInfo(AbstractClientPlayer player) {
-        ResourceLocation skin = player.getSkin().texture();
+        Identifier skin = player.getSkin().body().texturePath();
         // A player starts with a default skin until theirs is downloaded (or changes skin): read again on every change.
         if (this.textureInfo.init && skin.equals(this.textureInfo.skin)) {
             return;
         }
         this.textureInfo.skin = skin;
         // Default skins are drawn with the mod's copies of them (see ClientProxy#skinOverride).
-        ResourceLocation animated = ClientProxy.animatedDefaultSkin(skin);
+        Identifier animated = ClientProxy.animatedDefaultSkin(skin);
         SkinInfo info = SkinInfo.get(animated != null ? animated : skin);
         if (info == null) {
             // Not downloaded yet: the player's skin is drawn as is (no face animation), and read again next tick.
@@ -91,12 +91,12 @@ public class PlayerData {
         boolean flag = false;
         boolean jump = false;
         if (player instanceof LocalPlayer local) {
-            jump = local.input.jumping;
+            jump = local.input.keyPresses.jump();
         }
         if (player.isSprinting() || jump || player.isInWater() || player.hurtTime > 0) {
             flag = true;
         }
-        if (player.hasEffect(MobEffects.MOVEMENT_SLOWDOWN) || player.hasEffect(MobEffects.HUNGER)) {
+        if (player.hasEffect(MobEffects.SLOWNESS) || player.hasEffect(MobEffects.HUNGER)) {
             flag = true;
         }
         if (flag) {
@@ -108,14 +108,14 @@ public class PlayerData {
     }
 
     public boolean shouldArchBrows(Player player, ItemStack stack) {
-        if (player.swinging || player.isShiftKeyDown()) {
+        if (player.isSwinging() || player.isShiftKeyDown()) {
             return true;
         }
         if (!stack.isEmpty()) {
             if (stack.is(ItemTags.SWORDS)) {
                 return true;
             }
-            return isUsing(player, stack, UseAnim.BOW);
+            return isUsing(player, stack, ItemUseAnimation.BOW);
         }
         return false;
     }
@@ -125,18 +125,18 @@ public class PlayerData {
     }
 
     public boolean isBlocking(Player player, ItemStack stack) {
-        return isUsing(player, stack, UseAnim.BLOCK);
+        return isUsing(player, stack, ItemUseAnimation.BLOCK);
     }
 
     public boolean isEating(Player player, ItemStack stack) {
-        return isUsing(player, stack, UseAnim.EAT);
+        return isUsing(player, stack, ItemUseAnimation.EAT);
     }
 
     public boolean isDrinking(Player player, ItemStack stack) {
-        return isUsing(player, stack, UseAnim.DRINK);
+        return isUsing(player, stack, ItemUseAnimation.DRINK);
     }
 
-    static boolean isUsing(Player player, ItemStack stack, UseAnim anim) {
+    static boolean isUsing(Player player, ItemStack stack, ItemUseAnimation anim) {
         return !stack.isEmpty() && player.getUseItemRemainingTicks() > 0 && stack.getUseAnimation() == anim;
     }
 
@@ -151,7 +151,7 @@ public class PlayerData {
 
     public static class TextureInfo {
         private boolean init = false;
-        private ResourceLocation skin;
+        private Identifier skin;
         /** Opaque pixels of the drawn texture, for the 3D layers. */
         public SkinInfo skinInfo;
         public boolean animateEyes1;

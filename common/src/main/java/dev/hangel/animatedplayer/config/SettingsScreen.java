@@ -5,7 +5,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -16,7 +17,7 @@ import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 
@@ -74,9 +75,9 @@ public class SettingsScreen extends Screen {
 
         int previewX = this.previewLeft();
         int previewWidth = this.width - 8 - previewX;
-        this.addRenderableWidget(CycleButton.<Boolean>builder(own -> Component.translatable(PREFIX + (own ? "preview.own_skin" : "preview.steve")))
+        this.addRenderableWidget(CycleButton.<Boolean>builder(own -> Component.translatable(PREFIX + (own ? "preview.own_skin" : "preview.steve")),
+                        this.preview.usesOwnSkin())
                 .withValues(false, true)
-                .withInitialValue(this.preview.usesOwnSkin())
                 .create(previewX + previewWidth / 2 - 60, this.height - 54, 120, 20,
                         Component.translatable(PREFIX + "preview.skin"), (button, own) -> this.preview.setOwnSkin(own)));
 
@@ -107,9 +108,8 @@ public class SettingsScreen extends Screen {
     }
 
     private static <E extends Enum<E>> AbstractWidget enumButton(ModSettings.EnumOption<E> option, int width, Component label) {
-        return CycleButton.<E>builder(value -> Component.translatable(PREFIX + option.key + "." + value.name().toLowerCase(Locale.ROOT)))
+        return CycleButton.<E>builder(value -> Component.translatable(PREFIX + option.key + "." + value.name().toLowerCase(Locale.ROOT)), option.get())
                 .withValues(option.values)
-                .withInitialValue(option.get())
                 .create(0, 0, width, 20, label, (button, value) -> option.set(value));
     }
 
@@ -130,9 +130,9 @@ public class SettingsScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
-        graphics.drawCenteredString(this.font, this.title, this.width / 2, 12, 0xFFFFFF);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        graphics.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
         int x0 = this.previewLeft();
         int x1 = this.width - 8;
         int y0 = 32;
@@ -140,13 +140,13 @@ public class SettingsScreen extends Screen {
         graphics.fill(x0, y0, x1, y1, 0x40000000);
         int textY = y0 + 6;
         if (this.shown == null) {
-            graphics.drawCenteredString(this.font, Component.translatable(PREFIX + "preview.hint"), (x0 + x1) / 2, textY, 0xAAAAAA);
+            graphics.centeredText(this.font, Component.translatable(PREFIX + "preview.hint"), (x0 + x1) / 2, textY, 0xFFAAAAAA);
             textY += 12;
         } else {
-            graphics.drawCenteredString(this.font, Component.translatable(PREFIX + this.shown.key), (x0 + x1) / 2, textY, 0xFFFFFF);
+            graphics.centeredText(this.font, Component.translatable(PREFIX + this.shown.key), (x0 + x1) / 2, textY, 0xFFFFFFFF);
             textY += 12;
             for (FormattedCharSequence line : this.font.split(Component.translatable(PREFIX + this.shown.key + ".tooltip"), x1 - x0 - 12)) {
-                graphics.drawString(this.font, line, x0 + 6, textY, 0xAAAAAA);
+                graphics.text(this.font, line, x0 + 6, textY, 0xFFAAAAAA);
                 textY += 10;
             }
         }
@@ -154,27 +154,27 @@ public class SettingsScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (mouseX >= this.previewLeft() && mouseY >= 32 && mouseY < this.height - 60) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.x() >= this.previewLeft() && event.y() >= 32 && event.y() < this.height - 60) {
             this.draggingPreview = true;
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
         if (this.draggingPreview) {
             this.preview.rotate((float) -dragX * 2.0F);
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(MouseButtonEvent event) {
         this.draggingPreview = false;
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     public void useOwnSkin(boolean own) {
@@ -182,7 +182,7 @@ public class SettingsScreen extends Screen {
     }
 
     /** Shows another skin in the preview (tests). */
-    public void previewSkin(ResourceLocation texture) {
+    public void previewSkin(Identifier texture) {
         this.preview.skinOverride = texture;
     }
 
@@ -210,7 +210,7 @@ public class SettingsScreen extends Screen {
     @Override
     public void onClose() {
         ModSettings.save();
-        this.minecraft.setScreen(this.parent);
+        this.minecraft.gui.setScreen(this.parent);
     }
 
     private static final class IntSlider extends AbstractSliderButton {
@@ -274,7 +274,7 @@ public class SettingsScreen extends Screen {
         }
 
         @Override
-        protected int getScrollbarPosition() {
+        protected int scrollBarX() {
             return this.getX() + this.getWidth() - 6;
         }
 
@@ -290,13 +290,14 @@ public class SettingsScreen extends Screen {
             }
 
             @Override
-            public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY,
-                               boolean hovering, float partialTick) {
+            public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovering, float partialTick) {
+                int left = this.getContentX();
+                int top = this.getContentY();
                 if (this.widget != null) {
                     this.widget.setPosition(left, top + 2);
-                    this.widget.render(graphics, mouseX, mouseY, partialTick);
+                    this.widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
                 } else {
-                    graphics.drawString(Minecraft.getInstance().font, this.title, left, top + 10, 0xFFE070);
+                    graphics.text(Minecraft.getInstance().font, this.title, left, top + 10, 0xFFFFE070);
                 }
             }
 

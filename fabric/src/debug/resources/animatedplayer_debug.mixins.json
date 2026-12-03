@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.hangel.animatedplayer.debug.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "MixinLevelExtractor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

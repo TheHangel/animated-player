@@ -4,8 +4,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.client.renderer.entity.player.PlayerRenderer;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.renderer.entity.player.AvatarRenderer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.ItemStack;
@@ -39,14 +40,14 @@ public class ClientProxy {
     private static final float MESH_PIXEL = 1.0F / 16.0F / 0.76F;
 
     private static WavefrontObject load(ResourceManager manager, String path) {
-        return WavefrontObject.load(manager, ResourceLocation.fromNamespaceAndPath(AnimatedPlayer.MODID, path));
+        return WavefrontObject.load(manager, Identifier.fromNamespaceAndPath(AnimatedPlayer.MODID, path));
     }
 
     /**
-     * Called (by MixinPlayerRenderer) each time vanilla builds its wide or slim player renderer, i.e. on every
+     * Called (by MixinAvatarRenderer) each time vanilla builds its wide or slim player renderer, i.e. on every
      * resource reload: swaps in the mod's model and replaces the vanilla layers it reimplements.
      */
-    public static void install(PlayerRenderer renderer, EntityRendererProvider.Context context, boolean slim) {
+    public static void install(AvatarRenderer<?> renderer, EntityRendererProvider.Context context, boolean slim) {
         if (!slim) {
             ResourceManager manager = context.getResourceManager();
             forearm1 = load(manager, "models/forearm/steve_right_forearm.obj");
@@ -85,21 +86,31 @@ public class ClientProxy {
      * for the mod's copies of them, which look the same but add the face animation and joint pixels (made by
      * tools/make_default_skins.py). Any other skin is drawn as is.
      */
-    public static ResourceLocation skinOverride(AbstractClientPlayer player) {
-        return useVanilla(player) ? null : animatedDefaultSkin(player.getSkin().texture());
+    public static Identifier skinOverride(AvatarRenderState state) {
+        return animates(state) ? animatedDefaultSkin(state.skin.body().texturePath()) : null;
+    }
+
+    /** Whether this render state is drawn by the mod (a player, or the settings preview, not drawn the vanilla way). */
+    public static boolean animates(AvatarRenderState state) {
+        AnimatedState extra = (AnimatedState) state;
+        AnimatedState.Preview preview = extra.animatedplayer$getPreview();
+        if (preview != null) {
+            return !preview.vanilla();
+        }
+        return extra.animatedplayer$getPlayer() != null && !extra.animatedplayer$isVanilla();
     }
 
     private static final String DEFAULT_SKINS = "textures/entity/player/";
     /** Which mod copies exist (a resource pack could remove some): looked up once per resource reload. */
-    private static final Map<ResourceLocation, ResourceLocation> ANIMATED_DEFAULTS = new HashMap<>();
+    private static final Map<Identifier, Identifier> ANIMATED_DEFAULTS = new HashMap<>();
 
     /** The mod's version of a game default skin, or null if {@code skin} is not one or the mod has no copy of it. */
-    public static ResourceLocation animatedDefaultSkin(ResourceLocation skin) {
+    public static Identifier animatedDefaultSkin(Identifier skin) {
         if (!skin.getNamespace().equals("minecraft") || !skin.getPath().startsWith(DEFAULT_SKINS)) {
             return null;
         }
-        ResourceLocation copy = ANIMATED_DEFAULTS.computeIfAbsent(skin, s -> {
-            ResourceLocation location = ResourceLocation.fromNamespaceAndPath(AnimatedPlayer.MODID,
+        Identifier copy = ANIMATED_DEFAULTS.computeIfAbsent(skin, s -> {
+            Identifier location = Identifier.fromNamespaceAndPath(AnimatedPlayer.MODID,
                     "textures/skins/" + s.getPath().substring(DEFAULT_SKINS.length()));
             return Minecraft.getInstance().getResourceManager().getResource(location).isPresent() ? location : s;
         });

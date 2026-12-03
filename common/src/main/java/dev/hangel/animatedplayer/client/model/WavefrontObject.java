@@ -8,7 +8,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -27,7 +27,7 @@ public class WavefrontObject {
     private WavefrontObject() {
     }
 
-    public static WavefrontObject load(ResourceManager manager, ResourceLocation location) {
+    public static WavefrontObject load(ResourceManager manager, Identifier location) {
         WavefrontObject obj = new WavefrontObject();
         List<float[]> vertices = new ArrayList<>();
         List<float[]> texCoords = new ArrayList<>();

@@ -3,9 +3,9 @@ package dev.hangel.animatedplayer.debug;
 import dev.hangel.animatedplayer.config.PlayerPreview;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -20,7 +20,7 @@ final class BrandingScreen extends Screen {
     /** Icon framing: 1 whole body, larger values zoom on the upper body. */
     float zoom = 1.0F;
     Style style = Style.GRADIENT;
-    private ResourceLocation backgroundTexture;
+    private Identifier backgroundTexture;
     private Style backgroundStyle;
 
     /** Background styles; GRADIENT uses topColor / bottomColor, the others are generated images or block textures. */
@@ -44,13 +44,13 @@ final class BrandingScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fill(0, 0, this.width, this.height, 0xFF101418);
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        this.renderBackground(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        this.extractBackground(graphics, mouseX, mouseY, partialTick);
         int[] a = this.area();
         int x = a[0], y = a[1], w = a[2], h = a[3];
         // Diagonal-ish gradient: deep teal to indigo, like a Minecraft night sky.
@@ -72,39 +72,39 @@ final class BrandingScreen extends Screen {
             this.preview.render(graphics, x + w / 2, y + h / 20, x + w, y + h * 6 / 5, cx - h, cy - h / 2, 1.0F);
             graphics.disableScissor();
             float scale = h / 40.0F;
-            graphics.pose().pushPose();
-            graphics.pose().translate(x + w * 0.07F, y + h * 0.30F, 0.0F);
-            graphics.pose().scale(scale, scale, 1.0F);
-            graphics.drawString(this.font, "Animated Player", 0, 0, 0xFFFFFFFF, true);
-            graphics.pose().popPose();
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(x + w * 0.07F, y + h * 0.30F);
+            graphics.pose().scale(scale, scale);
+            graphics.text(this.font, "Animated Player", 0, 0, 0xFFFFFFFF, true);
+            graphics.pose().popMatrix();
             float small = scale * 0.42F;
-            graphics.pose().pushPose();
-            graphics.pose().translate(x + w * 0.07F + 2, y + h * 0.30F + 12 * scale, 0.0F);
-            graphics.pose().scale(small, small, 1.0F);
-            graphics.drawString(this.font, "Smooth, articulated player animations", 0, 0, 0xFFB8E6EC, true);
-            graphics.pose().popPose();
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(x + w * 0.07F + 2, y + h * 0.30F + 12 * scale);
+            graphics.pose().scale(small, small);
+            graphics.text(this.font, "Smooth, articulated player animations", 0, 0, 0xFFB8E6EC, true);
+            graphics.pose().popMatrix();
         }
     }
 
-    private void drawBackground(GuiGraphics graphics, int x, int y, int w, int h) {
+    private void drawBackground(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
         switch (this.style) {
             case GRADIENT -> graphics.fillGradient(x, y, x + w, y + h, this.topColor, this.bottomColor);
             case GRASS, STONE -> {
-                ResourceLocation block = ResourceLocation.withDefaultNamespace(
+                Identifier block = Identifier.withDefaultNamespace(
                         this.style == Style.GRASS ? "textures/block/grass_block_side.png" : "textures/block/stone.png");
                 // Big pixels: 4 blocks across, tiled (block textures repeat).
                 int tile = Math.max(1, w / 4);
-                graphics.blit(block, x, y, 0.0F, 0.0F, w, h, tile, tile);
+                graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, block, x, y, 0.0F, 0.0F, w, h, tile, tile);
                 graphics.fillGradient(x, y, x + w, y + h, this.topColor, this.bottomColor);
             }
             default -> {
                 if (this.backgroundStyle != this.style) {
                     NativeImage image = generate(this.style, this.topColor, this.bottomColor);
-                    this.backgroundTexture = ResourceLocation.fromNamespaceAndPath("animatedplayer", "debug/brand_bg_" + this.style.name().toLowerCase(java.util.Locale.ROOT));
-                    Minecraft.getInstance().getTextureManager().register(this.backgroundTexture, new DynamicTexture(image));
+                    this.backgroundTexture = Identifier.fromNamespaceAndPath("animatedplayer", "debug/brand_bg_" + this.style.name().toLowerCase(java.util.Locale.ROOT));
+                    Minecraft.getInstance().getTextureManager().register(this.backgroundTexture, new DynamicTexture(() -> "animatedplayer_debug", image));
                     this.backgroundStyle = this.style;
                 }
-                graphics.blit(this.backgroundTexture, x, y, 0.0F, 0.0F, w, h, w, h);
+                graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, this.backgroundTexture, x, y, 0.0F, 0.0F, w, h, w, h);
             }
         }
     }
@@ -182,7 +182,7 @@ final class BrandingScreen extends Screen {
                     default -> {
                     }
                 }
-                image.setPixelRGBA(px, py, abgr(c));
+                image.setPixelABGR(px, py, abgr(c));
             }
         }
         return image;

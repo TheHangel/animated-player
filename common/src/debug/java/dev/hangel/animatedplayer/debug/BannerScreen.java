@@ -5,11 +5,11 @@ import dev.hangel.animatedplayer.config.PlayerPreview;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /** Mod banner (4:1): sunburst background, a row of players in different poses seen from the same angle, optional title. */
 final class BannerScreen extends Screen {
@@ -23,7 +23,7 @@ final class BannerScreen extends Screen {
     enum TitlePlace { NONE, LEFT, RIGHT, CENTER, TOP }
 
     TitlePlace title = TitlePlace.NONE;
-    private ResourceLocation background;
+    private Identifier background;
 
     BannerScreen(List<Pose> poses) {
         super(Component.literal("Animated Player"));
@@ -49,20 +49,20 @@ final class BannerScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fill(0, 0, this.width, this.height, 0xFF101418);
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        this.renderBackground(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        this.extractBackground(graphics, mouseX, mouseY, partialTick);
         int[] a = this.area();
         int x = a[0], y = a[1], w = a[2], h = a[3];
         if (this.background == null) {
-            this.background = ResourceLocation.fromNamespaceAndPath("animatedplayer", "debug/banner_bg_" + Integer.toHexString(this.raysColor));
-            Minecraft.getInstance().getTextureManager().register(this.background, new DynamicTexture(sunburst(this.raysColor, this.edgeColor)));
+            this.background = Identifier.fromNamespaceAndPath("animatedplayer", "debug/banner_bg_" + Integer.toHexString(this.raysColor));
+            Minecraft.getInstance().getTextureManager().register(this.background, new DynamicTexture(() -> "animatedplayer_debug", sunburst(this.raysColor, this.edgeColor)));
         }
-        graphics.blit(this.background, x, y, 0.0F, 0.0F, w, h, w, h);
+        graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, this.background, x, y, 0.0F, 0.0F, w, h, w, h);
         graphics.fillGradient(x, y + h - h / 8, x + w, y + h, 0x00000000, 0x40000000);
 
         int n = this.players.size();
@@ -96,18 +96,18 @@ final class BannerScreen extends Screen {
                 top = y + h * 0.38F;
             }
             String text = "Animated Player";
-            graphics.pose().pushPose();
-            graphics.pose().translate(centre, top, 100.0F);
-            graphics.pose().scale(scale, scale, 1.0F);
-            graphics.drawString(this.font, text, -this.font.width(text) / 2, 0, 0xFFFFFFFF, true);
-            graphics.pose().popPose();
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(centre, top);
+            graphics.pose().scale(scale, scale);
+            graphics.text(this.font, text, -this.font.width(text) / 2, 0, 0xFFFFFFFF, true);
+            graphics.pose().popMatrix();
             String sub = "Smooth, articulated player animations";
             float small = scale * 0.4F;
-            graphics.pose().pushPose();
-            graphics.pose().translate(centre, top + 11 * scale, 100.0F);
-            graphics.pose().scale(small, small, 1.0F);
-            graphics.drawString(this.font, sub, -this.font.width(sub) / 2, 0, 0xFFFFF4D8, true);
-            graphics.pose().popPose();
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(centre, top + 11 * scale);
+            graphics.pose().scale(small, small);
+            graphics.text(this.font, sub, -this.font.width(sub) / 2, 0, 0xFFFFF4D8, true);
+            graphics.pose().popMatrix();
         }
     }
 
@@ -124,7 +124,7 @@ final class BannerScreen extends Screen {
                 float dist = (float) Math.sqrt(dx * dx + dy * dy);
                 boolean ray = ((int) Math.floor((angle + Math.PI) / (Math.PI / 12))) % 2 == 0;
                 int c = mix(ray ? rays : mix(rays, edge, 0.45F), edge, dist * 0.55F);
-                image.setPixelRGBA(px, py, (c & 0xFF00FF00) | (c & 0xFF) << 16 | (c >> 16) & 0xFF);
+                image.setPixelABGR(px, py, (c & 0xFF00FF00) | (c & 0xFF) << 16 | (c >> 16) & 0xFF);
             }
         }
         return image;
