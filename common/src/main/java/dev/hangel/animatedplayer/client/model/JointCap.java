@@ -84,7 +84,7 @@ public class JointCap extends ModelRenderer {
         PoseStack.Pose pose = poseStack.last();
         Matrix4f matrix = pose.pose();
         Vector3f normal = new Vector3f();
-        pose.transformNormal(0.0F, this.normalY, 0.0F, normal);
+        Vertices.normal(pose, 0.0F, this.normalY, 0.0F, normal);
         Vector4f p = new Vector4f();
         float cellX = (this.x1 - this.x0) / this.w;
         float cellZ = (this.z1 - this.z0) / this.d;
@@ -145,6 +145,6 @@ public class JointCap extends ModelRenderer {
     private void vertex(VertexConsumer consumer, Matrix4f matrix, Vector4f p, float x, float z, float u, float v,
                         int color, int overlay, int light, Vector3f normal) {
         matrix.transform(x / 16.0F, this.y / 16.0F, z / 16.0F, 1.0F, p);
-        consumer.addVertex(p.x(), p.y(), p.z(), color, u, v, overlay, light, normal.x(), normal.y(), normal.z());
+        Vertices.put(consumer, p.x(), p.y(), p.z(), color, u, v, overlay, light, normal.x(), normal.y(), normal.z());
     }
 }

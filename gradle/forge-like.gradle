@@ -1,0 +1,86 @@
+// Shared by forge and neoforge (1.20.1 NeoForge is a fork of Forge 47 with the same API): both build the code of
+// the forge project, against their own loader, into their own jar. Set ext.loaderSettings before applying.
+apply plugin: 'net.neoforged.moddev.legacyforge'
+
+def forgeProject = project(':forge')
+
+sourceSets {
+    main {
+        java.srcDir project(':common').file('src/main/java')
+        resources.srcDir project(':common').file('src/main/resources')
+        if (project != forgeProject) {
+            java.srcDir forgeProject.file('src/main/java')
+            resources.srcDir forgeProject.file('src/main/resources')
+        }
+    }
+    debug.java.srcDir project(':common').file('src/debug/java')
+    if (project != forgeProject) {
+        debug.java.srcDir forgeProject.file('src/debug/java')
+    }
+}
+
+legacyForge {
+    enable {
+        loaderSettings.delegate = it
+        loaderSettings()
+    }
+
+    runs {
+        client {
+            client()
+        }
+        debugClient {
+            client()
+            sourceSet = sourceSets.debug
+            systemProperty 'animatedplayer.debug', 'true'
+            // ./gradlew :forge:runDebugClient -Pscenario=skins
+            systemProperty 'animatedplayer.debug.scenario', (project.findProperty('scenario') ?: 'full').toString()
+            // -Psetup=<file>: extra commands for the compat scenario
+            systemProperty 'animatedplayer.debug.setup', (project.findProperty('setup') ?: '').toString()
+            systemProperty 'animatedplayer.debug.skinFile', (project.findProperty('skinFile') ?: '').toString()
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+            sourceSet(sourceSets.debug)
+        }
+    }
+}
+
+configurations {
+    debugCompileClasspath.extendsFrom compileClasspath
+    debugRuntimeClasspath.extendsFrom runtimeClasspath
+}
+
+dependencies {
+    // Refmap: Forge runs with SRG names in production.
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+}
+
+mixin {
+    add sourceSets.main, "${mod_id}.refmap.json"
+    config "${mod_id}.mixins.json"
+}
+
+jar {
+    manifest.attributes(['MixinConfigs': "${mod_id}.mixins.json"])
+}
+
+var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    def props = rootProject.modProperties + [loader_version_range: loaderVersionRange]
+    inputs.properties props
+    expand props
+    from forgeProject.file('src/main/templates')
+    into 'build/generated/sources/modMetadata'
+}
+sourceSets.main.resources.srcDir generateModMetadata
+legacyForge.ideSyncTask generateModMetadata
+
+// The mixin config names the refmap the annotation processor writes (Fabric's build adds its own).
+processResources {
+    filesMatching("${mod_id}.mixins.json") {
+        filter { line -> line.replace('"required": true,', "\"required\": true,\n  \"refmap\": \"${mod_id}.refmap.json\",") }
+    }
+}

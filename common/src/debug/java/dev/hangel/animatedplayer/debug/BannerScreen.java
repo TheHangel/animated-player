@@ -49,17 +49,17 @@ final class BannerScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void renderBackground(GuiGraphics graphics) {
         graphics.fill(0, 0, this.width, this.height, 0xFF101418);
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        this.renderBackground(graphics, mouseX, mouseY, partialTick);
+        this.renderBackground(graphics);
         int[] a = this.area();
         int x = a[0], y = a[1], w = a[2], h = a[3];
         if (this.background == null) {
-            this.background = ResourceLocation.fromNamespaceAndPath("animatedplayer", "debug/banner_bg_" + Integer.toHexString(this.raysColor));
+            this.background = new ResourceLocation("animatedplayer", "debug/banner_bg_" + Integer.toHexString(this.raysColor));
             Minecraft.getInstance().getTextureManager().register(this.background, new DynamicTexture(sunburst(this.raysColor, this.edgeColor)));
         }
         graphics.blit(this.background, x, y, 0.0F, 0.0F, w, h, w, h);

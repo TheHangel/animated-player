@@ -164,10 +164,10 @@ public class ModelBox {
                 continue;
             }
             Quad quad = this.quadList[side];
-            pose.transformNormal(quad.nx, quad.ny, quad.nz, normal);
+            Vertices.normal(pose, quad.nx, quad.ny, quad.nz, normal);
             for (int v = 0; v < 4; v++) {
                 matrix.transform(quad.x[v] / 16.0F, quad.y[v] / 16.0F, quad.z[v] / 16.0F, 1.0F, pos);
-                consumer.addVertex(pos.x(), pos.y(), pos.z(), color, quad.u[v], quad.v[v], overlay, light, normal.x(), normal.y(), normal.z());
+                Vertices.put(consumer, pos.x(), pos.y(), pos.z(), color, quad.u[v], quad.v[v], overlay, light, normal.x(), normal.y(), normal.z());
             }
         }
     }

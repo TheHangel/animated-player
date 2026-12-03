@@ -30,13 +30,13 @@ public abstract class MixinPlayerRenderer {
         ClientProxy.install((PlayerRenderer) (Object) this, context, slim);
     }
 
-    @Redirect(method = "setupRotations(Lnet/minecraft/client/player/AbstractClientPlayer;Lcom/mojang/blaze3d/vertex/PoseStack;FFFF)V",
+    @Redirect(method = "setupRotations(Lnet/minecraft/client/player/AbstractClientPlayer;Lcom/mojang/blaze3d/vertex/PoseStack;FFF)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/AbstractClientPlayer;isFallFlying()Z"))
     private boolean animatedplayer$noGlideRotation(AbstractClientPlayer player) {
         return ClientProxy.useVanilla(player) && player.isFallFlying();
     }
 
-    @Redirect(method = "setupRotations(Lnet/minecraft/client/player/AbstractClientPlayer;Lcom/mojang/blaze3d/vertex/PoseStack;FFFF)V",
+    @Redirect(method = "setupRotations(Lnet/minecraft/client/player/AbstractClientPlayer;Lcom/mojang/blaze3d/vertex/PoseStack;FFF)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/AbstractClientPlayer;getSwimAmount(F)F"))
     private float animatedplayer$noSwimRotation(AbstractClientPlayer player, float partialTick) {
         return ClientProxy.useVanilla(player) ? player.getSwimAmount(partialTick) : 0.0F;

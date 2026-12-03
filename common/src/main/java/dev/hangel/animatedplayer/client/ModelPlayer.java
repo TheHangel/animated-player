@@ -8,7 +8,6 @@ import java.util.function.BooleanSupplier;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
@@ -446,7 +445,7 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         if (this.isArmor) {
             return;
         }
-        boolean slim = player.getSkin().model() == PlayerSkin.Model.SLIM;
+        boolean slim = PlayerSkin.of(player).model() == PlayerSkin.Model.SLIM;
         // The 3D layer would poke through armor pieces, so it is hidden under them.
         boolean chestArmor = player.getItemBySlot(EquipmentSlot.CHEST).getItem() instanceof ArmorItem;
         boolean legArmor = player.getItemBySlot(EquipmentSlot.LEGS).getItem() instanceof ArmorItem
@@ -554,7 +553,7 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
             switch (used.getUseAnimation()) {
                 case CROSSBOW -> {
                     this.itemPose = ItemPose.CROSSBOW_CHARGE;
-                    float duration = CrossbowItem.getChargeDuration(used, player);
+                    float duration = CrossbowItem.getChargeDuration(used);
                     this.itemPoseProgress = Mth.clamp((player.getTicksUsingItem() + this.partialTick) / duration, 0.0F, 1.0F);
                 }
                 case SPYGLASS -> this.itemPose = ItemPose.SPYGLASS;
@@ -616,14 +615,15 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
 
     /** Draws the hierarchy from the pelvis; the joints were posed by {@link #setupAnim}. */
     @Override
-    public void renderToBuffer(PoseStack poseStack, VertexConsumer consumer, int light, int overlay, int color) {
+    public void renderToBuffer(PoseStack poseStack, VertexConsumer consumer, int light, int overlay, float red, float green, float blue, float alpha) {
         if (this.poseData == null) {
             return;
         }
         if (this.vanillaPose) {
-            super.renderToBuffer(poseStack, consumer, light, overlay, color);
+            super.renderToBuffer(poseStack, consumer, light, overlay, red, green, blue, alpha);
             return;
         }
+        int color = (int) (alpha * 255.0F) << 24 | (int) (red * 255.0F) << 16 | (int) (green * 255.0F) << 8 | (int) (blue * 255.0F);
         if (!this.isArmor) {
             this.applyVanillaVisibility();
             ModelBox.visiblePixels = this.poseData.textureInfo.skinInfo;

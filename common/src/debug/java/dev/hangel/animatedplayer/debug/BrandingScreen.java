@@ -44,13 +44,13 @@ final class BrandingScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void renderBackground(GuiGraphics graphics) {
         graphics.fill(0, 0, this.width, this.height, 0xFF101418);
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        this.renderBackground(graphics, mouseX, mouseY, partialTick);
+        this.renderBackground(graphics);
         int[] a = this.area();
         int x = a[0], y = a[1], w = a[2], h = a[3];
         // Diagonal-ish gradient: deep teal to indigo, like a Minecraft night sky.
@@ -90,7 +90,7 @@ final class BrandingScreen extends Screen {
         switch (this.style) {
             case GRADIENT -> graphics.fillGradient(x, y, x + w, y + h, this.topColor, this.bottomColor);
             case GRASS, STONE -> {
-                ResourceLocation block = ResourceLocation.withDefaultNamespace(
+                ResourceLocation block = new ResourceLocation(
                         this.style == Style.GRASS ? "textures/block/grass_block_side.png" : "textures/block/stone.png");
                 // Big pixels: 4 blocks across, tiled (block textures repeat).
                 int tile = Math.max(1, w / 4);
@@ -100,7 +100,7 @@ final class BrandingScreen extends Screen {
             default -> {
                 if (this.backgroundStyle != this.style) {
                     NativeImage image = generate(this.style, this.topColor, this.bottomColor);
-                    this.backgroundTexture = ResourceLocation.fromNamespaceAndPath("animatedplayer", "debug/brand_bg_" + this.style.name().toLowerCase(java.util.Locale.ROOT));
+                    this.backgroundTexture = new ResourceLocation("animatedplayer", "debug/brand_bg_" + this.style.name().toLowerCase(java.util.Locale.ROOT));
                     Minecraft.getInstance().getTextureManager().register(this.backgroundTexture, new DynamicTexture(image));
                     this.backgroundStyle = this.style;
                 }

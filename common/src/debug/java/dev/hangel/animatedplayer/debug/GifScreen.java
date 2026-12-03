@@ -31,13 +31,13 @@ final class GifScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void renderBackground(GuiGraphics graphics) {
         graphics.fill(0, 0, this.width, this.height, KEY);
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        this.renderBackground(graphics, mouseX, mouseY, partialTick);
+        this.renderBackground(graphics);
         int[] b = this.box();
         int x0 = b[0] + (b[2] - this.playerW) / 2 + this.playerDx;
         int y0 = b[1] + (b[3] - this.playerH) / 2 + this.playerDy;

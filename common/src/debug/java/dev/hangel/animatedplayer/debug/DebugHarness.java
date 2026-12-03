@@ -15,7 +15,7 @@ import dev.hangel.animatedplayer.config.SettingsScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.resources.PlayerSkin;
+import dev.hangel.animatedplayer.client.PlayerSkin;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -133,8 +133,8 @@ public final class DebugHarness {
             PlayerSkin[] skins = {
                     TestSkins.skin(TestSkins.generate("wide_test", false), false),
                     TestSkins.skin(TestSkins.generate("slim_test", true), true),
-                    TestSkins.skin(ResourceLocation.withDefaultNamespace("textures/entity/player/slim/alex.png"), true),
-                    TestSkins.skin(ResourceLocation.withDefaultNamespace("textures/entity/player/wide/zuri.png"), false),
+                    TestSkins.skin(new ResourceLocation("textures/entity/player/slim/alex.png"), true),
+                    TestSkins.skin(new ResourceLocation("textures/entity/player/wide/zuri.png"), false),
                     // The mod's copy of the default Steve (face animation pixels).
                     TestSkins.skin(PlayerPreview.STEVE, false)};
             for (int i = 0; i < names.length; i++) {
@@ -144,7 +144,7 @@ public final class DebugHarness {
                 fake.yo = fake.getY();
                 fake.zo = fake.getZ();
                 fake.setOnGround(true);
-                mc().level.addEntity(fake);
+                mc().level.putNonPlayerEntity(fake.getId(), fake);
                 FAKES.add(fake);
             }
             FAKES.get(1).setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
@@ -197,11 +197,11 @@ public final class DebugHarness {
         // Fast creative flight with a cape: the cape must stay roughly horizontal.
         after(2, () -> {
             ResourceLocation cape = TestSkins.generateCape("cape");
-            PlayerSkin skin = new PlayerSkin(TestSkins.generate("caped", false), null, cape, null, PlayerSkin.Model.WIDE, true);
+            PlayerSkin skin = new PlayerSkin(TestSkins.generate("caped", false), cape, null, PlayerSkin.Model.WIDE);
             flyer = new TestSkins.FakePlayer(mc().level, "caped", skin);
             flyer.setPos(0.0, -55.0, 0.0);
             flyer.getAbilities().flying = true;
-            mc().level.addEntity(flyer);
+            mc().level.putNonPlayerEntity(flyer.getId(), flyer);
             FAKES.clear();
             FAKES.add(flyer);
             turnFakes(0.0F);
@@ -238,14 +238,14 @@ public final class DebugHarness {
      * shown on a fake player and in the settings preview.
      */
     private static void downloadTour() {
-        ResourceLocation location = ResourceLocation.withDefaultNamespace("skins/apdebug");
+        ResourceLocation location = new ResourceLocation("skins/apdebug");
         after(20, () -> {
             mc().options.hideGui = true;
             cmd("kill @e[type=parrot]");
             cmd("tp @s 0 -61 -4 0 0");
             java.io.File file = new java.io.File(System.getProperty("animatedplayer.debug.skinFile", "skin.png"));
             mc().getTextureManager().register(location, new net.minecraft.client.renderer.texture.HttpTexture(file,
-                    "http://localhost/none.png", net.minecraft.client.resources.DefaultPlayerSkin.getDefaultTexture(), true, null));
+                    "http://localhost/none.png", net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin(), true, null));
         });
         after(20, () -> {
             System.out.println("[AnimatedPlayer debug] texture=" + mc().getTextureManager().getTexture(location, null)
@@ -267,7 +267,7 @@ public final class DebugHarness {
             fake.yo = fake.getY();
             fake.zo = fake.getZ();
             fake.setOnGround(true);
-            mc().level.addEntity(fake);
+            mc().level.putNonPlayerEntity(fake.getId(), fake);
             FAKES.add(fake);
             turnFakes(180.0F);
             camera(0.0, -60.4, 0.6, 180.0F, 5.0F);
@@ -329,7 +329,7 @@ public final class DebugHarness {
                 screen.preview.rotate((float) g[4]);
                 screen.preview.holdSword = (boolean) g[5];
                 screen.preview.fixedHead = true;
-                screen.preview.skinOverride = ResourceLocation.fromNamespaceAndPath("animatedplayer", "textures/skins/" + g[8] + ".png");
+                screen.preview.skinOverride = new ResourceLocation("animatedplayer", "textures/skins/" + g[8] + ".png");
                 if ((boolean) g[7]) {
                     // Head and shoulders.
                     screen.boxW = 140;
@@ -352,7 +352,7 @@ public final class DebugHarness {
                 for (int f = 0; f < frames; f++) {
                     screen.preview.tick();
                     mc().getMainRenderTarget().bindWrite(true);
-                    mc().gameRenderer.render(mc().getTimer(), false);
+                    mc().gameRenderer.render(1.0F, net.minecraft.Util.getNanos(), false);
                     saveGifFrame(name, f);
                 }
             });
@@ -364,7 +364,7 @@ public final class DebugHarness {
                 mc().options.hideGui = false;
                 leavingWorld = true;
                 mc().level.disconnect();
-                mc().disconnect();
+                mc().clearLevel();
             });
             after(40, () -> mc().setScreen(new SettingsScreen(new TitleScreen())));
             after(10, () -> showOption("SwordAnimation"));
@@ -835,7 +835,7 @@ public final class DebugHarness {
             fake.yo = fake.getY();
             fake.zo = fake.getZ();
             fake.setOnGround(true);
-            mc().level.addEntity(fake);
+            mc().level.putNonPlayerEntity(fake.getId(), fake);
             FAKES.add(fake);
             turnFakes(180.0F);
             // The fake faces north (yaw 180), towards the camera; the player stands aside, out of the shot.
@@ -919,7 +919,7 @@ public final class DebugHarness {
             ModSettings.resetAll();
             leavingWorld = true;
             mc().level.disconnect();
-            mc().disconnect();
+            mc().clearLevel();
         });
         after(40, () -> mc().setScreen(new SettingsScreen(new TitleScreen())));
         after(30, () -> shot("k12_title_screen_preview"));
@@ -954,14 +954,14 @@ public final class DebugHarness {
             loadSetup();
             // A caped player beside the test player, for cape mods (the dev player has no cape).
             ResourceLocation cape = TestSkins.generateCape("compat_cape");
-            PlayerSkin skin = new PlayerSkin(TestSkins.generate("compat_caped", false), null, cape, null, PlayerSkin.Model.WIDE, true);
+            PlayerSkin skin = new PlayerSkin(TestSkins.generate("compat_caped", false), cape, null, PlayerSkin.Model.WIDE);
             TestSkins.FakePlayer caped = new TestSkins.FakePlayer(mc().level, "caped", skin);
             caped.setPos(1.5, -61.0, 0.5);
             caped.xo = caped.getX();
             caped.yo = caped.getY();
             caped.zo = caped.getZ();
             caped.setOnGround(true);
-            mc().level.addEntity(caped);
+            mc().level.putNonPlayerEntity(caped.getId(), caped);
         });
         // Setup lines run one every 5 ticks from here.
         after(80, () -> shot("c01_front"));
@@ -1064,7 +1064,7 @@ public final class DebugHarness {
         UUID id = mc().player.getUUID();
         server.execute(() -> {
             ServerPlayer player = server.getPlayerList().getPlayer(id);
-            ItemStack backpack = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("travelersbackpack", "standard")).getDefaultInstance();
+            ItemStack backpack = BuiltInRegistries.ITEM.get(new ResourceLocation("travelersbackpack", "standard")).getDefaultInstance();
             if (backpack.isEmpty() || backpack.is(Items.AIR)) {
                 return;
             }
@@ -1362,13 +1362,11 @@ public final class DebugHarness {
                 mc.options.onboardAccessibility = false;
                 mc.options.pauseOnLostFocus = false;
                 if (mc.getLevelSource().levelExists(WORLD)) {
-                    mc.createWorldOpenFlows().openWorld(WORLD, () -> {
-                    });
+                    mc.createWorldOpenFlows().loadLevel(mc.screen, WORLD);
                 } else {
                     LevelSettings settings = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(), WorldDataConfiguration.DEFAULT);
                     mc.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(42L, false, false),
-                            access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
-                            mc.screen);
+                            access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());
                 }
             }
             return;

@@ -1,17 +1,20 @@
 // Shared code, compiled against vanilla Minecraft only (no loader API): checks that nothing loader-specific
-// slips in. Its sources are compiled again into the neoforge and fabric jars; this project ships nothing.
+// slips in. Its sources are compiled again into the forge, neoforge and fabric jars; this project ships nothing.
 plugins {
-    id 'net.neoforged.moddev'
+    id 'net.neoforged.moddev.legacyforge'
 }
 
-neoForge {
-    neoFormVersion = neo_form_version
+legacyForge {
+    mcpVersion = minecraft_version
 }
 
 dependencies {
     compileOnly 'org.spongepowered:mixin:0.8.5'
+    debugCompileOnly 'org.spongepowered:mixin:0.8.5'
 }
 
-neoForge.addModdingDependenciesTo(sourceSets.debug)
+configurations {
+    debugCompileClasspath.extendsFrom compileClasspath
+}
 
 jar.enabled = false

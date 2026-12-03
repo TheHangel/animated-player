@@ -1,0 +1,5 @@
+base.archivesName = "${mod_id}-forge"
+
+ext.loaderVersionRange = forge_version_range
+ext.loaderSettings = { forgeVersion = forge_version }
+apply from: rootProject.file('gradle/forge-like.gradle')

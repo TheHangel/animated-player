@@ -62,7 +62,7 @@ public class PlayerData {
 
     /** Runs every tick until the current skin has been read (instantly for cached skins). */
     public void initTextureInfo(AbstractClientPlayer player) {
-        ResourceLocation skin = player.getSkin().texture();
+        ResourceLocation skin = PlayerSkin.of(player).texture();
         // A player starts with a default skin until theirs is downloaded (or changes skin): read again on every change.
         if (this.textureInfo.init && skin.equals(this.textureInfo.skin)) {
             return;

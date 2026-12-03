@@ -11,4 +11,4 @@ plugins {
 }
 
 rootProject.name = 'animatedplayer'
-include 'common', 'neoforge', 'fabric'
+include 'common', 'forge', 'neoforge', 'fabric'

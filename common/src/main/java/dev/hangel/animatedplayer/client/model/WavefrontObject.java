@@ -97,7 +97,7 @@ public class WavefrontObject {
         Vector4f p = new Vector4f();
         Vector3f n = new Vector3f();
         for (Face face : this.faces) {
-            pose.transformNormal(face.normal.x(), face.normal.y(), face.normal.z(), n);
+            Vertices.normal(pose, face.normal.x(), face.normal.y(), face.normal.z(), n);
             int count = face.positions.length;
             if (count == 4) {
                 for (int id = 0; id < 4; id++) {
@@ -118,7 +118,7 @@ public class WavefrontObject {
     private void vertex(Face face, int id, Matrix4f matrix, Vector4f p, Vector3f n, VertexConsumer consumer, int light, int overlay, int color) {
         float[] v = face.positions[id];
         matrix.transform(v[0], v[1], v[2], 1.0F, p);
-        consumer.addVertex(p.x(), p.y(), p.z(), color, face.u[id], face.v[id], overlay, light, n.x(), n.y(), n.z());
+        Vertices.put(consumer, p.x(), p.y(), p.z(), color, face.u[id], face.v[id], overlay, light, n.x(), n.y(), n.z());
     }
 
     private static final class Face {

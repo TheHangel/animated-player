@@ -63,7 +63,7 @@ public class SettingsScreen extends Screen {
     @Override
     protected void init() {
         this.list = new OptionList(this.minecraft, this.listWidth(), this.height - 64, 32);
-        this.list.setX(8);
+        this.list.setLeftPos(8);
         for (ModSettings.Section section : ModSettings.SECTIONS) {
             this.list.addSection(Component.translatable(PREFIX + "section." + section.key()));
             for (ModSettings.Option<?> option : section.options()) {
@@ -131,6 +131,7 @@ public class SettingsScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        this.renderBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
         graphics.drawCenteredString(this.font, this.title, this.width / 2, 12, 0xFFFFFF);
         int x0 = this.previewLeft();
@@ -247,7 +248,9 @@ public class SettingsScreen extends Screen {
 
     private static final class OptionList extends ContainerObjectSelectionList<OptionList.Entry> {
         OptionList(Minecraft minecraft, int width, int height, int y) {
-            super(minecraft, width, height, y, 24);
+            super(minecraft, width, height, y, y + height, 24);
+            this.setRenderBackground(false);
+            this.setRenderTopAndBottom(false);
         }
 
         void addSection(Component title) {
@@ -270,12 +273,12 @@ public class SettingsScreen extends Screen {
 
         @Override
         public int getRowWidth() {
-            return this.getWidth() - 24;
+            return this.width - 24;
         }
 
         @Override
         protected int getScrollbarPosition() {
-            return this.getX() + this.getWidth() - 6;
+            return this.x0 + this.width - 6;
         }
 
         static final class Entry extends ContainerObjectSelectionList.Entry<Entry> {

@@ -1,7 +1,7 @@
-// Multi-loader layout: common (shared code, vanilla only), neoforge and fabric (entry points, loader hooks).
+// Multi-loader layout: common (shared code, vanilla only), forge, neoforge and fabric (entry points, loader hooks).
 // The loader projects compile the common sources and resources into their own jar.
 plugins {
-    id 'net.neoforged.moddev' version '2.0.148' apply false
+    id 'net.neoforged.moddev.legacyforge' version '2.0.149' apply false
     id 'fabric-loom' version '1.11.8' apply false
 }
 
@@ -11,11 +11,11 @@ subprojects {
     group = mod_group_id
     version = "${minecraft_version}-${mod_version}"
 
-    java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+    java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
-        options.release = 21
+        options.release = 17
     }
 
     // The license text ships in every jar.
@@ -34,11 +34,11 @@ subprojects {
     }
 }
 
-// The values the loader metadata files (neoforge.mods.toml, fabric.mod.json) are expanded with.
+// The values the loader metadata files (mods.toml, fabric.mod.json) are expanded with.
 ext.modProperties = [
         minecraft_version      : minecraft_version,
         minecraft_version_range: minecraft_version_range,
-        neo_version            : neo_version,
+        forge_version_range    : forge_version_range,
         neo_version_range      : neo_version_range,
         mod_id                 : mod_id,
         mod_name               : mod_name,

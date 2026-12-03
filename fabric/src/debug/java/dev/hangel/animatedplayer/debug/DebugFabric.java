@@ -31,7 +31,7 @@ public final class DebugFabric implements ClientModInitializer {
         if (DebugHarness.sideCamera() == null || player == null || mc.getCameraEntity() == player || context.consumers() == null) {
             return;
         }
-        float partialTick = context.tickCounter().getGameTimeDeltaPartialTick(false);
+        float partialTick = context.tickDelta();
         Vec3 cam = context.camera().getPosition();
         double x = Mth.lerp(partialTick, player.xo, player.getX()) - cam.x;
         double y = Mth.lerp(partialTick, player.yo, player.getY()) - cam.y;

@@ -8,7 +8,8 @@ import dev.hangel.animatedplayer.client.ModelPlayer;
 import dev.hangel.animatedplayer.client.PlayerData;
 import dev.hangel.animatedplayer.client.SkinInfo;
 import com.mojang.authlib.GameProfile;
-import com.mojang.authlib.yggdrasil.ProfileResult;
+import com.mojang.authlib.minecraft.MinecraftProfileTexture;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -17,7 +18,7 @@ import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.DefaultPlayerSkin;
-import net.minecraft.client.resources.PlayerSkin;
+import dev.hangel.animatedplayer.client.PlayerSkin;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
@@ -44,7 +45,7 @@ public final class PlayerPreview {
 
     private static final int FULL_BRIGHT = 15728880;
     /** The mod's copy of the default wide Steve, with face animation pixels. */
-    public static final ResourceLocation STEVE = ResourceLocation.fromNamespaceAndPath("animatedplayer", "textures/skins/wide/steve.png");
+    public static final ResourceLocation STEVE = new ResourceLocation("animatedplayer", "textures/skins/wide/steve.png");
 
     private final PlayerData data = new PlayerData();
     private ModelPlayer wideModel;
@@ -314,7 +315,7 @@ public final class PlayerPreview {
         pose.translate(0.0F, -1.501F, 0.0F);
         Lighting.setupForEntityInInventory();
         MultiBufferSource.BufferSource buffer = graphics.bufferSource();
-        model.renderToBuffer(pose, buffer.getBuffer(model.renderType(texture)), FULL_BRIGHT, OverlayTexture.NO_OVERLAY, -1);
+        model.renderToBuffer(pose, buffer.getBuffer(model.renderType(texture)), FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
         if (sword) {
             pose.pushPose();
             model.translateToHand(HumanoidArm.RIGHT, pose);
@@ -342,17 +343,24 @@ public final class PlayerPreview {
     private static PlayerSkin ownSkin() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player != null) {
-            return minecraft.player.getSkin();
+            return PlayerSkin.of(minecraft.player);
         }
-        GameProfile session = minecraft.getGameProfile();
+        GameProfile session = minecraft.getUser().getGameProfile();
         if (ownProfile == null) {
-            ownProfile = CompletableFuture.supplyAsync(() -> {
-                ProfileResult result = minecraft.getMinecraftSessionService().fetchProfile(session.getId(), false);
-                return result != null ? result.profile() : session;
-            }, Util.backgroundExecutor()).exceptionally(e -> session);
+            ownProfile = CompletableFuture.supplyAsync(() -> minecraft.getMinecraftSessionService().fillProfileProperties(session, false),
+                    Util.backgroundExecutor()).exceptionally(e -> session);
         }
         GameProfile profile = ownProfile.getNow(null);
-        return profile != null ? minecraft.getSkinManager().getInsecureSkin(profile) : DefaultPlayerSkin.get(session);
+        if (profile != null) {
+            Map<MinecraftProfileTexture.Type, MinecraftProfileTexture> textures = minecraft.getSkinManager().getInsecureSkinInformation(profile);
+            MinecraftProfileTexture skin = textures.get(MinecraftProfileTexture.Type.SKIN);
+            if (skin != null) {
+                ResourceLocation location = minecraft.getSkinManager().registerTexture(skin, MinecraftProfileTexture.Type.SKIN);
+                return new PlayerSkin(location, null, null, PlayerSkin.Model.byName(skin.getMetadata("model")));
+            }
+        }
+        return new PlayerSkin(DefaultPlayerSkin.getDefaultSkin(session.getId()), null, null,
+                PlayerSkin.Model.byName(DefaultPlayerSkin.getSkinModelName(session.getId())));
     }
 
     private ModelPlayer model(boolean slim) {

@@ -39,7 +39,7 @@ public class ClientProxy {
     private static final float MESH_PIXEL = 1.0F / 16.0F / 0.76F;
 
     private static WavefrontObject load(ResourceManager manager, String path) {
-        return WavefrontObject.load(manager, ResourceLocation.fromNamespaceAndPath(AnimatedPlayer.MODID, path));
+        return WavefrontObject.load(manager, new ResourceLocation(AnimatedPlayer.MODID, path));
     }
 
     /**
@@ -86,7 +86,7 @@ public class ClientProxy {
      * tools/make_default_skins.py). Any other skin is drawn as is.
      */
     public static ResourceLocation skinOverride(AbstractClientPlayer player) {
-        return useVanilla(player) ? null : animatedDefaultSkin(player.getSkin().texture());
+        return useVanilla(player) ? null : animatedDefaultSkin(PlayerSkin.of(player).texture());
     }
 
     private static final String DEFAULT_SKINS = "textures/entity/player/";
@@ -99,7 +99,7 @@ public class ClientProxy {
             return null;
         }
         ResourceLocation copy = ANIMATED_DEFAULTS.computeIfAbsent(skin, s -> {
-            ResourceLocation location = ResourceLocation.fromNamespaceAndPath(AnimatedPlayer.MODID,
+            ResourceLocation location = new ResourceLocation(AnimatedPlayer.MODID,
                     "textures/skins/" + s.getPath().substring(DEFAULT_SKINS.length()));
             return Minecraft.getInstance().getResourceManager().getResource(location).isPresent() ? location : s;
         });
