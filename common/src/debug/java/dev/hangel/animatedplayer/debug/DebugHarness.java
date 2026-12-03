@@ -15,11 +15,11 @@ import dev.hangel.animatedplayer.config.SettingsScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.resources.PlayerSkin;
+import dev.hangel.animatedplayer.client.PlayerSkin;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
+import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
@@ -37,9 +37,13 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
-import net.minecraft.world.level.WorldDataConfiguration;
-import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.level.DataPackConfig;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.FlatLevelSource;
+import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
+import net.minecraft.world.level.levelgen.WorldGenSettings;
 import dev.hangel.animatedplayer.AnimatedPlayer;
 
 /**
@@ -86,18 +90,6 @@ public final class DebugHarness {
         String scenario = System.getProperty("animatedplayer.debug.scenario");
         if ("skins".equals(scenario)) {
             skinsTour();
-        } else if ("download".equals(scenario)) {
-            downloadTour();
-        } else if ("gifs".equals(scenario)) {
-            gifsTour();
-        } else if ("banners".equals(scenario)) {
-            bannersTour();
-        } else if ("icons".equals(scenario)) {
-            iconsTour();
-        } else if ("branding".equals(scenario)) {
-            brandingTour();
-        } else if ("compare".equals(scenario)) {
-            compareTour();
         } else if ("items".equals(scenario)) {
             itemsTour();
         } else if ("boat".equals(scenario)) {
@@ -108,8 +100,6 @@ public final class DebugHarness {
             limbsTour();
         } else if ("config".equals(scenario)) {
             configTour();
-        } else if ("compat".equals(scenario)) {
-            compatTour();
         } else {
             fullTour();
         }
@@ -124,33 +114,33 @@ public final class DebugHarness {
             cmd("gamerule doDaylightCycle false");
             cmd("time set 6000");
             cmd("weather clear");
-            cmd("fill -8 -61 -8 8 -55 40 air");
-            cmd("fill -8 -62 -8 8 -62 40 grass_block");
-            cmd("tp @s 0 -61 -4 0 0");
+            cmd("fill -8 4 -8 8 10 40 air");
+            cmd("fill -8 3 -8 8 3 40 grass_block");
+            cmd("tp @s 0 4 -4 0 0");
         });
         after(20, () -> {
             String[] names = {"wide_test", "slim_test", "alex", "zuri", "legacy"};
             PlayerSkin[] skins = {
                     TestSkins.skin(TestSkins.generate("wide_test", false), false),
                     TestSkins.skin(TestSkins.generate("slim_test", true), true),
-                    TestSkins.skin(ResourceLocation.withDefaultNamespace("textures/entity/player/slim/alex.png"), true),
-                    TestSkins.skin(ResourceLocation.withDefaultNamespace("textures/entity/player/wide/zuri.png"), false),
+                    TestSkins.skin(new ResourceLocation("textures/entity/player/slim/alex.png"), true),
+                    TestSkins.skin(new ResourceLocation("textures/entity/player/wide/zuri.png"), false),
                     // The mod's copy of the default Steve (face animation pixels).
                     TestSkins.skin(PlayerPreview.STEVE, false)};
             for (int i = 0; i < names.length; i++) {
                 TestSkins.FakePlayer fake = new TestSkins.FakePlayer(mc().level, names[i], skins[i]);
-                fake.setPos(3.0 - i * 2.0, -61.0, 4.0);
+                fake.setPos(3.0 - i * 2.0, 4.0, 4.0);
                 fake.xo = fake.getX();
                 fake.yo = fake.getY();
                 fake.zo = fake.getZ();
                 fake.setOnGround(true);
-                mc().level.addEntity(fake);
+                mc().level.putNonPlayerEntity(fake.getId(), fake);
                 FAKES.add(fake);
             }
             FAKES.get(1).setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
             FAKES.get(2).setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TORCH));
             turnFakes(180.0F);
-            camera(0.0, -61.0, -1.5, 0.0F, 8.0F);
+            camera(0.0, 4.0, -1.5, 0.0F, 8.0F);
         });
         after(40, () -> shot("s01_front"));
         after(2, () -> turnFakes(0.0F));
@@ -159,7 +149,7 @@ public final class DebugHarness {
         after(10, () -> shot("s03_side_right"));
         after(2, () -> turnFakes(-90.0F));
         after(10, () -> shot("s04_side_left"));
-        after(2, () -> camera(2.0, -61.2, 1.3, 0.0F, 8.0F));
+        after(2, () -> camera(2.0, 3.8, 1.3, 0.0F, 8.0F));
         after(2, () -> turnFakes(180.0F));
         after(10, () -> shot("s05_close_front"));
         after(2, () -> turnFakes(0.0F));
@@ -170,19 +160,19 @@ public final class DebugHarness {
         after(10, () -> shot("s06c_close_left"));
         after(2, () -> {
             turnFakes(180.0F);
-            camera(-2.0, -61.2, 1.3, 0.0F, 8.0F);
+            camera(-2.0, 3.8, 1.3, 0.0F, 8.0F);
         });
         after(10, () -> shot("s06d_close_defaults"));
         after(2, () -> {
             for (TestSkins.FakePlayer fake : FAKES) {
                 fake.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.ELYTRA));
             }
-            camera(0.0, -61.0, -1.5, 0.0F, 8.0F);
+            camera(0.0, 4.0, -1.5, 0.0F, 8.0F);
         });
         after(20, () -> shot("s07_elytra_back"));
-        after(2, () -> camera(2.0, -61.2, 1.3, 0.0F, 8.0F));
+        after(2, () -> camera(2.0, 3.8, 1.3, 0.0F, 8.0F));
         after(10, () -> shot("s07b_elytra_close"));
-        after(2, () -> camera(0.0, -61.0, -1.5, 0.0F, 8.0F));
+        after(2, () -> camera(0.0, 4.0, -1.5, 0.0F, 8.0F));
         after(2, () -> turnFakes(90.0F));
         after(10, () -> shot("s08_elytra_side"));
         after(2, () -> {
@@ -197,15 +187,15 @@ public final class DebugHarness {
         // Fast creative flight with a cape: the cape must stay roughly horizontal.
         after(2, () -> {
             ResourceLocation cape = TestSkins.generateCape("cape");
-            PlayerSkin skin = new PlayerSkin(TestSkins.generate("caped", false), null, cape, null, PlayerSkin.Model.WIDE, true);
+            PlayerSkin skin = new PlayerSkin(TestSkins.generate("caped", false), cape, null, PlayerSkin.Model.WIDE);
             flyer = new TestSkins.FakePlayer(mc().level, "caped", skin);
-            flyer.setPos(0.0, -55.0, 0.0);
-            flyer.getAbilities().flying = true;
-            mc().level.addEntity(flyer);
+            flyer.setPos(0.0, 10.0, 0.0);
+            flyer.abilities.flying = true;
+            mc().level.putNonPlayerEntity(flyer.getId(), flyer);
             FAKES.clear();
             FAKES.add(flyer);
             turnFakes(0.0F);
-            camera(-3.0, -56.0, 0.0, -90.0F, 0.0F);
+            camera(-3.0, 9.0, 0.0, -90.0F, 0.0F);
         });
         after(30, () -> shot("s09_cape_fast_flight"));
         after(1, () -> ModSettings.SUPERMAN_FLY.set(true));
@@ -223,354 +213,13 @@ public final class DebugHarness {
         server.execute(() -> {
             ServerPlayer player = server.getPlayerList().getPlayer(id);
             for (int i = 0; i < 2; i++) {
-                Parrot parrot = EntityType.PARROT.create(player.serverLevel());
-                parrot.setVariant(Parrot.Variant.byId(i * 2));
+                Parrot parrot = EntityType.PARROT.create(player.getLevel());
+                parrot.setVariant(i * 2);
                 parrot.tame(player);
                 parrot.moveTo(player.getX(), player.getY(), player.getZ());
-                player.serverLevel().addFreshEntity(parrot);
+                player.getLevel().addFreshEntity(parrot);
                 parrot.setEntityOnShoulder(player);
             }
-        });
-    }
-
-    /**
-     * A skin loaded the way downloaded skins are (HttpTexture from the skin cache, -Danimatedplayer.debug.skinFile),
-     * shown on a fake player and in the settings preview.
-     */
-    private static void downloadTour() {
-        ResourceLocation location = ResourceLocation.withDefaultNamespace("skins/apdebug");
-        after(20, () -> {
-            mc().options.hideGui = true;
-            cmd("kill @e[type=parrot]");
-            cmd("tp @s 0 -61 -4 0 0");
-            java.io.File file = new java.io.File(System.getProperty("animatedplayer.debug.skinFile", "skin.png"));
-            mc().getTextureManager().register(location, new net.minecraft.client.renderer.texture.HttpTexture(file,
-                    "http://localhost/none.png", net.minecraft.client.resources.DefaultPlayerSkin.getDefaultTexture(), true, null));
-        });
-        after(20, () -> {
-            System.out.println("[AnimatedPlayer debug] texture=" + mc().getTextureManager().getTexture(location, null)
-                    + " skinInfo=" + dev.hangel.animatedplayer.client.SkinInfo.get(location));
-            // Simulate a skin the mod could not read while it was downloaded: the cache file must be used.
-            try {
-                Object texture = mc().getTextureManager().getTexture(location, null);
-                java.lang.reflect.Field field = texture.getClass().getDeclaredField("animatedplayer$skinInfo");
-                field.setAccessible(true);
-                field.set(texture, null);
-            } catch (ReflectiveOperationException e) {
-                System.out.println("[AnimatedPlayer debug] ERROR: " + e);
-            }
-            dev.hangel.animatedplayer.client.SkinInfo.clearCache();
-            System.out.println("[AnimatedPlayer debug] skinInfo from cache file=" + dev.hangel.animatedplayer.client.SkinInfo.get(location));
-            TestSkins.FakePlayer fake = new TestSkins.FakePlayer(mc().level, "download_test", TestSkins.skin(location, false));
-            fake.setPos(0.0, -61.0, -1.8);
-            fake.xo = fake.getX();
-            fake.yo = fake.getY();
-            fake.zo = fake.getZ();
-            fake.setOnGround(true);
-            mc().level.addEntity(fake);
-            FAKES.add(fake);
-            turnFakes(180.0F);
-            camera(0.0, -60.4, 0.6, 180.0F, 5.0F);
-        });
-        after(30, () -> shot("w01_fake_downloaded"));
-        after(2, () -> {
-            sideCam = null;
-            mc().setCameraEntity(mc().player);
-            mc().options.hideGui = false;
-            SettingsScreen screen = new SettingsScreen(null);
-            mc().setScreen(screen);
-            screen.previewSkin(location);
-        });
-        after(30, () -> {
-            System.out.println("[AnimatedPlayer debug] skinInfo later=" + dev.hangel.animatedplayer.client.SkinInfo.get(location));
-            shot("w02_preview_downloaded");
-        });
-        after(10, () -> mc().stop());
-    }
-
-    /** Icon variants: colours, pose, orientation and framing, captured as brand_icon_v1..v8. */
-    /**
-     * Frames of transparent GIFs for the mod page: one per animation, the player alone on a keyed background,
-     * saved as PNGs in run/gif-frames/<name>/ (tools/make_gifs.sh turns them into GIFs).
-     */
-    private static void gifsTour() {
-        // name, demo, warm-up ticks, frames, yaw offset, sword, superman flight, head close-up
-        // Players face the text of their README row: turned left (+10) when the text is on the left, right (-60) otherwise.
-        // name, demo, warm-up ticks, frames, yaw offset, sword, superman flight, head close-up, default skin
-        Object[][] gifs = {
-                {"walk", "WALK", 40, 26, 10.0F, false, false, false, "wide/steve"},
-                {"sprint", "SPRINT", 40, 21, -60.0F, false, false, false, "slim/alex"},
-                {"sneak", "SNEAK", 40, 40, 10.0F, false, false, false, "wide/zuri"},
-                {"idle", "IDLE", 40, 63, -60.0F, false, false, false, "wide/kai"},
-                {"sword", "SWORD", 45, 25, -10.0F, true, false, false, "slim/noor"},
-                {"eat", "EAT", 40, 17, -40.0F, false, false, false, "wide/sunny"},
-                {"climb", "CLIMB", 40, 35, 10.0F, false, false, false, "slim/makena"},
-                {"swim", "SWIM", 40, 31, -60.0F, false, false, false, "wide/efe"},
-                {"crawl", "CRAWL", 40, 27, 10.0F, false, false, false, "wide/alex"},
-                {"hover", "HOVER", 40, 63, -60.0F, false, false, false, "slim/kai"},
-                {"superman", "CREATIVE_FLIGHT", 40, 26, -60.0F, false, true, false, "wide/makena"},
-                {"face", "LOOK_AROUND", 20, 105, -25.0F, false, false, true, "slim/zuri"}};
-        after(10, () -> {
-            mc().options.hideGui = true;
-            ModSettings.resetAll();
-        });
-        String only = System.getProperty("animatedplayer.debug.setup", "");
-        for (Object[] g : gifs) {
-            String name = (String) g[0];
-            // -Psetup=walk,face: only these GIFs.
-            if (!only.isEmpty() && !java.util.Arrays.asList(only.split(",")).contains(name)) {
-                continue;
-            }
-            int frames = (int) g[3];
-            after(2, () -> {
-                ModSettings.SUPERMAN_FLY.set((boolean) g[6]);
-                GifScreen screen = new GifScreen();
-                screen.preview.setDemo(PlayerPreview.Demo.valueOf((String) g[1]));
-                screen.preview.rotate((float) g[4]);
-                screen.preview.holdSword = (boolean) g[5];
-                screen.preview.fixedHead = true;
-                screen.preview.skinOverride = ResourceLocation.fromNamespaceAndPath("animatedplayer", "textures/skins/" + g[8] + ".png");
-                if ((boolean) g[7]) {
-                    // Head and shoulders.
-                    screen.boxW = 140;
-                    screen.boxH = 140;
-                    screen.playerW = 280;
-                    screen.playerH = 420;
-                    screen.playerDy = 100;
-                } else if (name.equals("swim") || name.equals("crawl")) {
-                    // Lying poses: a wide box.
-                    screen.boxW = 320;
-                    screen.boxH = 230;
-                    screen.playerDx = 0;
-                    screen.playerDy = -15;
-                }
-                for (int i = 0; i < (int) g[2]; i++) {
-                    screen.preview.tick();
-                }
-                mc().setScreen(screen);
-                // One animation tick, one forced render, one capture per frame: independent of the game's frame rate.
-                for (int f = 0; f < frames; f++) {
-                    screen.preview.tick();
-                    mc().getMainRenderTarget().bindWrite(true);
-                    mc().gameRenderer.render(mc().getTimer(), false);
-                    saveGifFrame(name, f);
-                }
-            });
-        }
-        // Settings screen, from the title screen (no world behind): presentation_settings_*.png.
-        if (only.isEmpty() || only.contains("settings")) {
-            after(2, () -> {
-                ModSettings.resetAll();
-                mc().options.hideGui = false;
-                leavingWorld = true;
-                mc().level.disconnect();
-                mc().disconnect();
-            });
-            after(40, () -> mc().setScreen(new SettingsScreen(new TitleScreen())));
-            after(10, () -> showOption("SwordAnimation"));
-            after(30, () -> shot("presentation_settings_sword"));
-            after(2, () -> showOption("AnimateFace"));
-            after(30, () -> shot("presentation_settings_face"));
-            after(2, () -> showOption("RoundedLimbs"));
-            after(30, () -> shot("presentation_settings_limbs"));
-        }
-        after(2, () -> {
-            ModSettings.resetAll();
-            mc().stop();
-        });
-    }
-
-    private static void saveGifFrame(String name, int index) {
-        if (!(mc().screen instanceof GifScreen screen)) {
-            return;
-        }
-        int[] box = screen.box();
-        double k = mc().getWindow().getGuiScale();
-        try (com.mojang.blaze3d.platform.NativeImage shot = Screenshot.takeScreenshot(mc().getMainRenderTarget())) {
-            int x0 = (int) Math.round(box[0] * k);
-            int y0 = (int) Math.round(box[1] * k);
-            int w = (int) Math.round(box[2] * k);
-            int h = (int) Math.round(box[3] * k);
-            com.mojang.blaze3d.platform.NativeImage frame = new com.mojang.blaze3d.platform.NativeImage(w, h, false);
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    int abgr = shot.getPixelRGBA(x0 + x, y0 + y);
-                    // Magenta background (ABGR 0xFFFF00FF) becomes transparent.
-                    frame.setPixelRGBA(x, y, (abgr & 0xFFFFFF) == 0xFF00FF ? 0 : abgr | 0xFF000000);
-                }
-            }
-            java.nio.file.Path dir = mc().gameDirectory.toPath().resolve("gif-frames").resolve(name);
-            java.nio.file.Files.createDirectories(dir);
-            frame.writeToFile(dir.resolve(String.format("f%03d.png", index)));
-            frame.close();
-        } catch (java.io.IOException e) {
-            System.out.println("[AnimatedPlayer debug] ERROR: cannot save gif frame " + name + " " + index + ": " + e);
-        }
-    }
-
-    /** Banner variants: a row of poses on the icon's sunburst background, captured as brand_banner_b1..b4. */
-    private static void bannersTour() {
-        PlayerPreview.Demo idle = PlayerPreview.Demo.IDLE, walk = PlayerPreview.Demo.WALK, sprint = PlayerPreview.Demo.SPRINT,
-                sword = PlayerPreview.Demo.SWORD, sneak = PlayerPreview.Demo.SNEAK, jump = PlayerPreview.Demo.JUMP,
-                hover = PlayerPreview.Demo.HOVER, eat = PlayerPreview.Demo.EAT, climb = PlayerPreview.Demo.CLIMB,
-                swim = PlayerPreview.Demo.SWIM, crawl = PlayerPreview.Demo.CRAWL;
-        java.util.function.Function<Object[], BannerScreen.Pose> p = o -> new BannerScreen.Pose((PlayerPreview.Demo) o[0], (int) o[1], (boolean) o[2]);
-        Object[] I = {idle, 40, false}, W = {walk, 30, false}, R = {sprint, 27, false}, J = {jump, 4, false}, S = {sneak, 30, false},
-                X = {sword, 8, true}, H = {hover, 25, false}, E = {eat, 20, false}, C = {climb, 20, false}, L = {crawl, 30, false},
-                N = {swim, 30, false};
-        Object[][][] rows = {
-                {W, R, S, X},
-                {I, W, R, J, S, X},
-                {I, W, R, J, S, X, H, E},
-                {I, W, R, J, S, L, X, H, E, C},
-                {W, R, S, J, X, H},
-                {R, S, X, J, H}};
-        BannerScreen.TitlePlace[] titles = {BannerScreen.TitlePlace.LEFT, BannerScreen.TitlePlace.RIGHT, BannerScreen.TitlePlace.TOP,
-                BannerScreen.TitlePlace.NONE, BannerScreen.TitlePlace.CENTER, BannerScreen.TitlePlace.TOP};
-        int[][] colors = {{0xFFFFC94A, 0xFFE0602A}};
-        after(10, () -> mc().options.hideGui = true);
-        for (int i = 0; i < rows.length; i++) {
-            int index = i;
-            after(2, () -> {
-                java.util.List<BannerScreen.Pose> poses = new java.util.ArrayList<>();
-                for (Object[] o : rows[index]) {
-                    poses.add(p.apply(o));
-                }
-                BannerScreen screen = new BannerScreen(poses);
-                screen.title = titles[index];
-                screen.raysColor = colors[0][0];
-                screen.edgeColor = colors[0][1];
-                mc().setScreen(screen);
-            });
-            after(6, () -> shot("brand_banner_c" + (index + 1)));
-        }
-        after(5, () -> mc().stop());
-    }
-
-    private static void iconsTour() {
-        // name, background style, top colour, bottom colour, demo, ticks, body yaw offset, sword, zoom
-        Object[][] variants = {
-                {"s1", "RADIAL", 0xFF6FE0D0, 0xFF16324F, "SWORD", 8, -25.0F, true, 1.0F},
-                {"s2", "SUNBURST", 0xFFFFC94A, 0xFFE0602A, "CYCLE", 112, -60.0F, true, 1.0F},
-                {"s3", "NIGHT_SKY", 0xFF101634, 0xFF2E2470, "CREATIVE_FLIGHT", 25, -70.0F, false, 1.0F},
-                {"s4", "GRASS", 0x40000000, 0xC0000000, "CYCLE", 112, -60.0F, true, 1.0F},
-                {"s5", "STRIPES", 0xFF8A4FD8, 0xFFE86AA8, "IDLE", 40, -15.0F, false, 1.6F},
-                {"s6", "HALFTONE", 0xFF2F8FE0, 0xFF13306A, "SWORD", 8, -25.0F, true, 1.0F},
-                {"s7", "BLUEPRINT", 0xFF2C5DA8, 0xFF0E2350, "JOINTS", 30, -50.0F, false, 1.0F},
-                {"s8", "STONE", 0x30000000, 0xB0101830, "SWORD", 8, -25.0F, true, 1.0F},
-                {"s9", "PIXEL_CLOUDS", 0xFF7EC8F2, 0xFFBDE6FF, "WALK", 30, -40.0F, false, 1.0F}};
-        after(10, () -> mc().options.hideGui = true);
-        for (Object[] v : variants) {
-            after(2, () -> {
-                BrandingScreen screen = new BrandingScreen();
-                screen.style = BrandingScreen.Style.valueOf((String) v[1]);
-                screen.topColor = (int) v[2];
-                screen.bottomColor = (int) v[3];
-                screen.zoom = (float) v[8];
-                screen.preview.holdSword = (boolean) v[7];
-                screen.preview.rotate((float) v[6]);
-                screen.preview.setDemo(dev.hangel.animatedplayer.config.PlayerPreview.Demo.valueOf((String) v[4]));
-                for (int i = 0; i < (int) v[5]; i++) {
-                    screen.preview.tick();
-                }
-                screen.preview.frozen = true;
-                mc().setScreen(screen);
-            });
-            after(6, () -> shot("brand_icon_" + v[0]));
-        }
-        after(5, () -> mc().stop());
-    }
-
-    /** Mod icon and banner: the mod's Steve frozen mid-sprint with a sword, captured from BrandingScreen. */
-    private static void brandingTour() {
-        after(10, () -> {
-            mc().options.hideGui = true;
-            BrandingScreen screen = new BrandingScreen();
-            screen.preview.holdSword = true;
-            screen.preview.rotate(-60.0F);
-            screen.preview.setDemo(dev.hangel.animatedplayer.config.PlayerPreview.Demo.CYCLE);
-            // Cycle: standing until tick 40, walking, sprinting from 95.
-            for (int i = 0; i < 112; i++) {
-                screen.preview.tick();
-            }
-            screen.preview.frozen = true;
-            mc().setScreen(screen);
-        });
-        after(10, () -> shot("brand_icon"));
-        after(2, () -> {
-            if (mc().screen instanceof BrandingScreen screen) {
-                screen.layout = BrandingScreen.Layout.BANNER;
-            }
-        });
-        after(10, () -> shot("brand_banner"));
-        after(2, () -> {
-            if (mc().screen instanceof BrandingScreen screen) {
-                int[] icon;
-                screen.layout = BrandingScreen.Layout.ICON;
-                icon = screen.area();
-                screen.layout = BrandingScreen.Layout.BANNER;
-                int[] banner = screen.area();
-                double k = mc().getWindow().getGuiScale();
-                System.out.println("[AnimatedPlayer debug] AREA icon " + (int) (icon[0] * k) + " " + (int) (icon[1] * k) + " " + (int) (icon[2] * k) + " " + (int) (icon[3] * k)
-                        + " banner " + (int) (banner[0] * k) + " " + (int) (banner[1] * k) + " " + (int) (banner[2] * k) + " " + (int) (banner[3] * k));
-            }
-            mc().stop();
-        });
-    }
-
-    /** Same poses with the mod on then off (to compare with other player animation mods / packs). */
-    private static void compareTour() {
-        after(20, () -> {
-            mc().options.hideGui = true;
-            cmd("time set 6000");
-            cmd("weather clear");
-            cmd("kill @e[type=parrot]");
-            cmd("kill @e[type=boat]");
-            cmd("clear @s");
-            cmd("fill -12 -61 -12 12 -45 60 air");
-            cmd("fill -12 -63 -12 12 -62 60 grass_block");
-            cmd("tp @s 0 -61 0 0 0");
-            cmd("item replace entity @s weapon.mainhand with iron_sword");
-            fly(false);
-            mc().options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-        });
-        String[] states = {"on", "off"};
-        for (String state : states) {
-            after(5, () -> {
-                ModSettings.ENABLED.set(state.equals("on"));
-                cmd("tp @s 0 -61 0 0 0");
-                sideCam = null;
-                mc().setCameraEntity(mc().player);
-                mc().options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-            });
-            after(40, () -> shot("v01_idle_front_" + state));
-            after(2, () -> {
-                mc().options.setCameraType(CameraType.FIRST_PERSON);
-                sideDistance = 3.0;
-                sideCam = new ArmorStand(EntityType.ARMOR_STAND, mc().level);
-                press(mc().options.keyUp, true);
-            });
-            after(20, () -> shot("v02_walk_side_" + state));
-            after(2, () -> press(mc().options.keySprint, true));
-            after(20, () -> shot("v03_sprint_side_" + state));
-            after(2, () -> {
-                stopMoving();
-                press(mc().options.keyShift, true);
-            });
-            after(15, () -> shot("v04_sneak_side_" + state));
-            after(2, () -> {
-                press(mc().options.keyShift, false);
-                mc().player.swing(InteractionHand.MAIN_HAND);
-            });
-            after(3, () -> shot("v05_swing_side_" + state));
-            after(10, () -> press(mc().options.keyJump, true));
-            after(5, () -> shot("v06_jump_side_" + state));
-            after(1, () -> press(mc().options.keyJump, false));
-        }
-        after(20, () -> {
-            ModSettings.ENABLED.set(true);
-            cmd("clear @s");
-            mc().stop();
         });
     }
 
@@ -582,12 +231,12 @@ public final class DebugHarness {
             cmd("kill @e[type=parrot]");
             cmd("kill @e[type=boat]");
             cmd("clear @s");
-            cmd("fill -12 -61 -12 12 -45 60 air");
-            cmd("fill -12 -63 -12 12 -62 60 grass_block");
-            cmd("tp @s 0 -61 0 0 0");
+            cmd("fill -12 4 -12 12 20 60 air");
+            cmd("fill -12 2 -12 12 3 60 grass_block");
+            cmd("tp @s 0 4 0 0 0");
             fly(false);
             mc().options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-            cmd("item replace entity @s weapon.mainhand with spyglass");
+            cmd("replaceitem entity @s weapon.mainhand spyglass");
         });
         after(20, () -> press(mc().options.keyUse, true));
         after(15, () -> shot("i01_spyglass"));
@@ -610,7 +259,7 @@ public final class DebugHarness {
         });
         after(2, () -> {
             press(mc().options.keyUse, false);
-            cmd("item replace entity @s weapon.mainhand with crossbow");
+            cmd("replaceitem entity @s weapon.mainhand crossbow");
             cmd("give @s arrow 8");
         });
         after(10, () -> press(mc().options.keyUse, true));
@@ -626,8 +275,8 @@ public final class DebugHarness {
         // Crawling: a one block high glass tunnel.
         after(2, () -> {
             cmd("clear @s");
-            cmd("fill -1 -60 -2 1 -60 20 glass");
-            cmd("tp @s 0 -61 0 0 0");
+            cmd("fill -1 5 -2 1 5 20 glass");
+            cmd("tp @s 0 4 0 0 0");
         });
         after(20, () -> shot("i06_side_crawl_idle"));
         after(2, () -> press(mc().options.keyUp, true));
@@ -641,7 +290,7 @@ public final class DebugHarness {
         });
         after(10, () -> shot("i09_front_crawl"));
         after(2, () -> {
-            cmd("fill -1 -60 -2 1 -60 20 air");
+            cmd("fill -1 5 -2 1 5 20 air");
             mc().stop();
         });
     }
@@ -653,13 +302,13 @@ public final class DebugHarness {
             cmd("kill @e[type=parrot]");
             cmd("clear @s");
             cmd("time set 6000");
-            cmd("fill -12 -61 -12 12 -45 60 air");
-            cmd("fill -12 -63 -12 12 -62 60 water");
-            cmd("tp @s 0 -61 0 0 0");
-            cmd("summon boat 0 -62 0 {Type:\"oak\"}");
+            cmd("fill -12 4 -12 12 20 60 air");
+            cmd("fill -12 2 -12 12 3 60 water");
+            cmd("tp @s 0 4 0 0 0");
+            cmd("summon boat 0 3 0 {Type:\"oak\"}");
             fly(false);
         });
-        after(20, () -> cmd("ride @s mount @e[type=boat,limit=1,sort=nearest]"));
+        after(20, () -> rideNearest("boat"));
         after(10, () -> {
             sideDistance = 3.0;
             mc().options.setCameraType(CameraType.FIRST_PERSON);
@@ -679,7 +328,7 @@ public final class DebugHarness {
         after(10, () -> shot("b04_row_back"));
         after(2, () -> {
             stopMoving();
-            cmd("ride @s dismount");
+            rideNearest(null);
             cmd("kill @e[type=boat]");
             mc().stop();
         });
@@ -693,11 +342,11 @@ public final class DebugHarness {
             cmd("time set 6000");
             cmd("kill @e[type=parrot]");
             cmd("clear @s");
-            cmd("fill -8 -61 -8 8 -55 40 air");
-            cmd("fill -8 -62 -8 8 -62 40 grass_block");
-            cmd("tp @s 0 -61 0 0 0");
-            cmd("item replace entity @s weapon.mainhand with iron_sword");
-            cmd("item replace entity @s weapon.offhand with shield");
+            cmd("fill -8 4 -8 8 10 40 air");
+            cmd("fill -8 3 -8 8 3 40 grass_block");
+            cmd("tp @s 0 4 0 0 0");
+            cmd("replaceitem entity @s weapon.mainhand iron_sword");
+            cmd("replaceitem entity @s weapon.offhand shield");
             fly(false);
             sideDistance = 3.0;
             mc().options.setCameraType(CameraType.FIRST_PERSON);
@@ -796,9 +445,9 @@ public final class DebugHarness {
             freezePreview(false);
             mc().setScreen(null);
             mc().options.hideGui = true;
-            cmd("item replace entity @s armor.chest with iron_chestplate");
-            cmd("item replace entity @s armor.legs with iron_leggings");
-            cmd("item replace entity @s armor.feet with iron_boots");
+            cmd("replaceitem entity @s armor.chest iron_chestplate");
+            cmd("replaceitem entity @s armor.legs iron_leggings");
+            cmd("replaceitem entity @s armor.feet iron_boots");
             sideDistance = 2.2;
             mc().options.setCameraType(CameraType.FIRST_PERSON);
             sideCam = new ArmorStand(EntityType.ARMOR_STAND, mc().level);
@@ -822,24 +471,24 @@ public final class DebugHarness {
             cmd("gamerule doDaylightCycle false");
             cmd("time set 6000");
             cmd("weather clear");
-            cmd("fill -8 -61 -8 8 -55 40 air");
-            cmd("fill -8 -62 -8 8 -62 40 grass_block");
-            cmd("tp @s 4 -61 -4 0 0");
+            cmd("fill -8 4 -8 8 10 40 air");
+            cmd("fill -8 3 -8 8 3 40 grass_block");
+            cmd("tp @s 4 4 -4 0 0");
             mc().options.setCameraType(CameraType.FIRST_PERSON);
         });
         after(20, () -> {
             TestSkins.FakePlayer fake = new TestSkins.FakePlayer(mc().level, "config_test",
                     TestSkins.skin(TestSkins.generate("config_test", false), false));
-            fake.setPos(0.0, -61.0, -1.8);
+            fake.setPos(0.0, 4.0, -1.8);
             fake.xo = fake.getX();
             fake.yo = fake.getY();
             fake.zo = fake.getZ();
             fake.setOnGround(true);
-            mc().level.addEntity(fake);
+            mc().level.putNonPlayerEntity(fake.getId(), fake);
             FAKES.add(fake);
             turnFakes(180.0F);
             // The fake faces north (yaw 180), towards the camera; the player stands aside, out of the shot.
-            camera(0.0, -60.4, -4.2, 0.0F, 5.0F);
+            camera(0.0, 4.6, -4.2, 0.0F, 5.0F);
         });
         after(30, () -> shot("k01_options_on"));
         after(2, () -> {
@@ -866,7 +515,7 @@ public final class DebugHarness {
         after(2, () -> {
             ModSettings.resetAll();
             ModSettings.ANIMATION_DISTANCE.set(8);
-            camera(0.0, -60.4, -14.0, 0.0F, 5.0F);
+            camera(0.0, 4.6, -14.0, 0.0F, 5.0F);
         });
         after(5, () -> shot("k02e_distance_8"));
         after(2, () -> {
@@ -919,7 +568,7 @@ public final class DebugHarness {
             ModSettings.resetAll();
             leavingWorld = true;
             mc().level.disconnect();
-            mc().disconnect();
+            mc().clearLevel();
         });
         after(40, () -> mc().setScreen(new SettingsScreen(new TitleScreen())));
         after(30, () -> shot("k12_title_screen_preview"));
@@ -930,173 +579,6 @@ public final class DebugHarness {
         });
         after(40, () -> shot("k13_title_own_skin"));
         after(10, () -> mc().stop());
-    }
-
-    /**
-     * Run with third-party mods in run/mods: poses that involve them (backpack worn on the back, Better Combat attack,
-     * Emotecraft emote, first-person body). Actions for a missing mod simply do nothing.
-     */
-    private static void compatTour() {
-        after(20, () -> {
-            mc().options.hideGui = true;
-            mc().options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-            cmd("clear @s");
-            cmd("gamerule doDaylightCycle false");
-            cmd("gamerule sendCommandFeedback false");
-            cmd("time set 6000");
-            cmd("weather clear");
-            cmd("fill -8 -61 -8 8 -55 40 air");
-            cmd("fill -8 -62 -8 8 -62 40 grass_block");
-            cmd("tp @s 0 -61 0 0 0");
-            fly(false);
-        });
-        after(10, () -> {
-            loadSetup();
-            // A caped player beside the test player, for cape mods (the dev player has no cape).
-            ResourceLocation cape = TestSkins.generateCape("compat_cape");
-            PlayerSkin skin = new PlayerSkin(TestSkins.generate("compat_caped", false), null, cape, null, PlayerSkin.Model.WIDE, true);
-            TestSkins.FakePlayer caped = new TestSkins.FakePlayer(mc().level, "caped", skin);
-            caped.setPos(1.5, -61.0, 0.5);
-            caped.xo = caped.getX();
-            caped.yo = caped.getY();
-            caped.zo = caped.getZ();
-            caped.setOnGround(true);
-            mc().level.addEntity(caped);
-        });
-        // Setup lines run one every 5 ticks from here.
-        after(80, () -> shot("c01_front"));
-        after(2, () -> {
-            mc().options.setCameraType(CameraType.FIRST_PERSON);
-            sideCam = new ArmorStand(EntityType.ARMOR_STAND, mc().level);
-            press(mc().options.keyUp, true);
-        });
-        after(25, () -> shot("c02_side_walk"));
-        after(2, () -> {
-            stopMoving();
-            cmd("tp @s 0 -61 0 0 0");
-            equipBackpack();
-        });
-        after(20, () -> shot("c03_side_backpack"));
-        after(2, () -> press(mc().options.keyUp, true));
-        after(20, () -> shot("c04_side_backpack_walk"));
-        after(2, () -> {
-            stopMoving();
-            sideCam = null;
-            mc().setCameraEntity(mc().player);
-            mc().options.setCameraType(CameraType.THIRD_PERSON_BACK);
-        });
-        after(10, () -> shot("c05_back_backpack"));
-        after(2, () -> {
-            mc().options.setCameraType(CameraType.FIRST_PERSON);
-            sideCam = new ArmorStand(EntityType.ARMOR_STAND, mc().level);
-            cmd("tp @s 0 -61 0 0 0");
-            cmd("item replace entity @s weapon.mainhand with diamond_sword");
-        });
-        after(20, DebugHarness::attack);
-        after(4, () -> shot("c06_side_attack_a"));
-        after(4, () -> shot("c07_side_attack_b"));
-        after(20, () -> {
-            cmd("item replace entity @s weapon.mainhand with air");
-            sideCam = null;
-            mc().setCameraEntity(mc().player);
-            mc().options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-            // Emote names are case-sensitive ("Waving" in assets/emotecraft/emotes/waving.json).
-            cmdIfExists("emotes", "emotes play Waving");
-        });
-        after(20, () -> shot("c08_emote_a"));
-        after(10, () -> shot("c09_emote_b"));
-        after(20, () -> {
-            cmdIfExists("emotes", "emotes stop");
-            mc().options.setCameraType(CameraType.FIRST_PERSON);
-            mc().player.setXRot(70.0F);
-            mc().options.hideGui = false;
-        });
-        after(10, () -> shot("c10_first_person_down"));
-        // Elytra glide (Do a Barrel Roll and other flight mods).
-        after(2, () -> {
-            mc().options.hideGui = true;
-            mc().player.setXRot(10.0F);
-            cmd("item replace entity @s armor.chest with elytra");
-            cmd("tp @s 0 -20 0 0 25");
-        });
-        after(10, () -> {
-            mc().player.startFallFlying();
-            mc().player.connection.send(new ServerboundPlayerCommandPacket(mc().player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
-            sideCam = new ArmorStand(EntityType.ARMOR_STAND, mc().level);
-        });
-        after(20, () -> shot("c11_side_elytra"));
-        after(10, () -> mc().stop());
-    }
-
-    /**
-     * Extra per-run setup from the file in -Danimatedplayer.debug.setup (compat-test/mods/<loader>/<group>/setup.txt):
-     * one command per line ("#" comments), or "!use" to use the main hand item (equips accessories).
-     */
-    private static void loadSetup() {
-        String path = System.getProperty("animatedplayer.debug.setup", "");
-        if (path.isEmpty()) {
-            return;
-        }
-        try {
-            int delay = 0;
-            for (String line : java.nio.file.Files.readAllLines(java.nio.file.Path.of(path))) {
-                String command = line.trim();
-                if (command.isEmpty() || command.startsWith("#")) {
-                    continue;
-                }
-                delay += 5;
-                STEPS.put(tick + delay, () -> {
-                    if (command.equals("!use")) {
-                        mc().gameMode.useItem(mc().player, InteractionHand.MAIN_HAND);
-                    } else {
-                        cmd(command);
-                    }
-                });
-            }
-        } catch (java.io.IOException e) {
-            System.out.println("[AnimatedPlayer debug] ERROR: cannot read setup " + path + ": " + e);
-        }
-    }
-
-    /** Traveler's Backpack has no command to wear a backpack: call its API on the integrated server. */
-    private static void equipBackpack() {
-        MinecraftServer server = mc().getSingleplayerServer();
-        UUID id = mc().player.getUUID();
-        server.execute(() -> {
-            ServerPlayer player = server.getPlayerList().getPlayer(id);
-            ItemStack backpack = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("travelersbackpack", "standard")).getDefaultInstance();
-            if (backpack.isEmpty() || backpack.is(Items.AIR)) {
-                return;
-            }
-            for (String name : new String[]{"com.tiviacz.travelersbackpack.capability.AttachmentUtils", "com.tiviacz.travelersbackpack.component.ComponentUtils"}) {
-                try {
-                    for (java.lang.reflect.Method m : Class.forName(name).getMethods()) {
-                        if (m.getName().equals("equipBackpack") && m.getParameterCount() == 2) {
-                            m.invoke(null, player, backpack);
-                            return;
-                        }
-                    }
-                } catch (ReflectiveOperationException ignored) {
-                }
-            }
-        });
-    }
-
-    /**
-     * Same as a left click (what Better Combat hooks), aimed at nothing. The crosshair target is computed from the
-     * camera entity, which is the side camera here: it would pick the player itself, and attacking yourself gets
-     * you kicked ("Attempting to attack an invalid entity").
-     */
-    private static void attack() {
-        Vec3 eyes = mc().player.getEyePosition();
-        mc().hitResult = BlockHitResult.miss(eyes, Direction.UP, BlockPos.containing(eyes));
-        try {
-            java.lang.reflect.Method m = Minecraft.class.getDeclaredMethod("startAttack");
-            m.setAccessible(true);
-            m.invoke(mc());
-        } catch (ReflectiveOperationException e) {
-            mc().player.swing(InteractionHand.MAIN_HAND);
-        }
     }
 
     private static void freezePreview(boolean frozen) {
@@ -1113,7 +595,7 @@ public final class DebugHarness {
 
     private static void turnFakes(float yaw) {
         for (TestSkins.FakePlayer fake : FAKES) {
-            fake.setYRot(yaw);
+            fake.yRot = yaw;
             fake.yRotO = yaw;
             fake.yBodyRot = yaw;
             fake.yBodyRotO = yaw;
@@ -1137,9 +619,9 @@ public final class DebugHarness {
             cmd("gamerule doDaylightCycle false");
             cmd("time set 6000");
             cmd("weather clear");
-            cmd("tp @s 0 -60 0 0 0");
-            cmd("fill -8 -61 -8 8 -55 40 air");
-            cmd("fill -8 -62 -8 8 -62 40 grass_block");
+            cmd("tp @s 0 5 0 0 0");
+            cmd("fill -8 4 -8 8 10 40 air");
+            cmd("fill -8 3 -8 8 3 40 grass_block");
             fly(false);
         });
         after(40, () -> shot("01_idle_front"));
@@ -1154,12 +636,12 @@ public final class DebugHarness {
         after(25, () -> shot("04_sneak"));
         after(5, () -> {
             press(mc().options.keyShift, false);
-            cmd("tp @s 0 -60 0 0 0");
-            cmd("item replace entity @s armor.head with diamond_helmet");
-            cmd("item replace entity @s armor.chest with diamond_chestplate");
-            cmd("item replace entity @s armor.legs with diamond_leggings");
-            cmd("item replace entity @s armor.feet with diamond_boots");
-            cmd("item replace entity @s weapon.mainhand with diamond_sword");
+            cmd("tp @s 0 5 0 0 0");
+            cmd("replaceitem entity @s armor.head diamond_helmet");
+            cmd("replaceitem entity @s armor.chest diamond_chestplate");
+            cmd("replaceitem entity @s armor.legs diamond_leggings");
+            cmd("replaceitem entity @s armor.feet diamond_boots");
+            cmd("replaceitem entity @s weapon.mainhand diamond_sword");
         });
         after(40, () -> shot("05_armor_sword"));
         after(5, () -> mc().player.swing(InteractionHand.MAIN_HAND));
@@ -1171,21 +653,21 @@ public final class DebugHarness {
         after(10, () -> shot("08_back"));
         after(5, () -> {
             mc().options.setCameraType(CameraType.THIRD_PERSON_FRONT);
-            cmd("item replace entity @s armor.head with air");
-            cmd("item replace entity @s armor.chest with leather_chestplate[dyed_color=16711680]");
-            cmd("item replace entity @s weapon.mainhand with bread");
+            cmd("replaceitem entity @s armor.head air");
+            cmd("replaceitem entity @s armor.chest leather_chestplate{display:{color:16711680}}");
+            cmd("replaceitem entity @s weapon.mainhand bread");
         });
         after(10, () -> press(mc().options.keyUse, true));
         after(15, () -> shot("09_eat"));
         after(5, () -> {
             press(mc().options.keyUse, false);
-            cmd("item replace entity @s weapon.mainhand with bow");
+            cmd("replaceitem entity @s weapon.mainhand bow");
         });
         after(5, () -> press(mc().options.keyUse, true));
         after(20, () -> shot("10_bow"));
         after(5, () -> {
             press(mc().options.keyUse, false);
-            cmd("item replace entity @s weapon.mainhand with torch");
+            cmd("replaceitem entity @s weapon.mainhand torch");
             fly(true);
             press(mc().options.keyUp, true);
         });
@@ -1195,10 +677,10 @@ public final class DebugHarness {
         after(5, () -> {
             stopMoving();
             fly(false);
-            cmd("tp @s 0 -60 0 0 0");
+            cmd("tp @s 0 5 0 0 0");
             cmd("clear @s");
-            cmd("item replace entity @s weapon.mainhand with iron_sword");
-            cmd("item replace entity @s weapon.offhand with shield");
+            cmd("replaceitem entity @s weapon.mainhand iron_sword");
+            cmd("replaceitem entity @s weapon.offhand shield");
             sideCam = new ArmorStand(EntityType.ARMOR_STAND, mc().level);
             mc().options.setCameraType(CameraType.FIRST_PERSON);
             mc().setCameraEntity(sideCam);
@@ -1220,24 +702,24 @@ public final class DebugHarness {
         after(20, () -> shot("18_side_block"));
         after(5, () -> {
             press(mc().options.keyUse, false);
-            cmd("tp @s 0 -60 0 0 0");
-            cmd("fill -6 -64 -6 6 -59 40 water");
+            cmd("tp @s 0 5 0 0 0");
+            cmd("fill -6 1 -6 6 6 40 water");
         });
         after(20, () -> press(mc().options.keyUp, true));
         after(40, () -> shot("19_side_swim"));
         after(5, () -> {
             stopMoving();
-            cmd("fill -8 -64 -8 8 -55 40 air");
-            cmd("fill -8 -64 -8 8 -62 40 grass_block");
-            cmd("tp @s 0 -61 0 0 0");
-            cmd("summon horse 0 -61 0 {Tame:1b,SaddleItem:{id:\"minecraft:saddle\",count:1}}");
+            cmd("fill -8 1 -8 8 10 40 air");
+            cmd("fill -8 1 -8 8 3 40 grass_block");
+            cmd("tp @s 0 4 0 0 0");
+            cmd("summon horse 0 4 0 {Tame:1b,SaddleItem:{id:\"minecraft:saddle\",Count:1b}}");
         });
-        after(20, () -> cmd("ride @s mount @e[type=horse,limit=1,sort=nearest]"));
+        after(20, () -> rideNearest("horse"));
         after(20, () -> shot("20_side_ride"));
         after(5, () -> {
-            cmd("ride @s dismount");
+            rideNearest(null);
             cmd("kill @e[type=horse]");
-            cmd("tp @s 0 -58 0 0 0");
+            cmd("tp @s 0 7 0 0 0");
             fly(true);
         });
         after(25, () -> shot("22_side_hover"));
@@ -1246,8 +728,8 @@ public final class DebugHarness {
         after(5, () -> {
             stopMoving();
             fly(false);
-            cmd("fill -8 -64 -8 8 -55 60 water");
-            cmd("tp @s 0 -62 0 0 0");
+            cmd("fill -8 1 -8 8 10 60 water");
+            cmd("tp @s 0 3 0 0 0");
         });
         after(20, () -> {
             press(mc().options.keyUp, true);
@@ -1256,13 +738,13 @@ public final class DebugHarness {
         after(40, () -> shot("24_side_swim_sprint"));
         after(5, () -> {
             stopMoving();
-            cmd("fill -8 -64 -8 8 -55 60 air");
-            cmd("fill -8 -64 -8 8 -62 60 grass_block");
-            cmd("item replace entity @s armor.chest with elytra");
-            cmd("tp @s 0 -61 0 0 0");
+            cmd("fill -8 1 -8 8 10 60 air");
+            cmd("fill -8 1 -8 8 3 60 grass_block");
+            cmd("replaceitem entity @s armor.chest elytra");
+            cmd("tp @s 0 4 0 0 0");
         });
         after(20, () -> shot("25_side_elytra_idle"));
-        after(5, () -> cmd("tp @s 0 -20 0 0 25"));
+        after(5, () -> cmd("tp @s 0 45 0 0 25"));
         after(8, () -> {
             mc().player.startFallFlying();
             mc().player.connection.send(new ServerboundPlayerCommandPacket(mc().player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
@@ -1276,9 +758,9 @@ public final class DebugHarness {
         after(3, () -> shot("27_back_elytra_glide"));
         // Trident: charging, then a riptide spin in water.
         after(5, () -> {
-            cmd("tp @s 0 -61 0 0 0");
+            cmd("tp @s 0 4 0 0 0");
             cmd("clear @s");
-            cmd("item replace entity @s weapon.mainhand with trident");
+            cmd("replaceitem entity @s weapon.mainhand trident");
             mc().options.setCameraType(CameraType.FIRST_PERSON);
             sideCam = new ArmorStand(EntityType.ARMOR_STAND, mc().level);
         });
@@ -1286,18 +768,18 @@ public final class DebugHarness {
         after(15, () -> shot("28_side_trident_charge"));
         after(2, () -> {
             press(mc().options.keyUse, false);
-            cmd("fill -8 -64 -8 8 -58 60 water");
-            cmd("tp @s 0 -61 0 0 0");
-            cmd("item replace entity @s weapon.mainhand with trident[enchantments={levels:{\"minecraft:riptide\":3}}]");
+            cmd("fill -8 1 -8 8 7 60 water");
+            cmd("tp @s 0 4 0 0 0");
+            cmd("replaceitem entity @s weapon.mainhand trident{Enchantments:[{id:\"minecraft:riptide\",lvl:3}]}");
         });
         after(20, () -> press(mc().options.keyUse, true));
         after(15, () -> press(mc().options.keyUse, false));
         after(3, () -> shot("29_side_riptide"));
         // Parrots on both shoulders, standing then walking.
         after(40, () -> {
-            cmd("fill -8 -64 -8 8 -55 60 air");
-            cmd("fill -8 -64 -8 8 -62 60 grass_block");
-            cmd("tp @s 0 -61 0 0 0");
+            cmd("fill -8 1 -8 8 10 60 air");
+            cmd("fill -8 1 -8 8 3 60 grass_block");
+            cmd("tp @s 0 4 0 0 0");
             cmd("clear @s");
         });
         after(20, DebugHarness::putParrotsOnShoulders);
@@ -1315,7 +797,7 @@ public final class DebugHarness {
         after(20, () -> shot("31_side_parrots_walk"));
         after(2, () -> {
             stopMoving();
-            cmd("tp @s 0 -61 0 0 0");
+            cmd("tp @s 0 4 0 0 0");
             cmd("clear @s");
             mc().setCameraEntity(mc().player);
             sideCam = null;
@@ -1359,21 +841,25 @@ public final class DebugHarness {
             }
             if (!started && mc.getOverlay() == null && mc.screen != null) {
                 started = true;
-                mc.options.onboardAccessibility = false;
                 mc.options.pauseOnLostFocus = false;
                 if (mc.getLevelSource().levelExists(WORLD)) {
-                    mc.createWorldOpenFlows().openWorld(WORLD, () -> {
-                    });
+                    mc.loadLevel(WORLD);
                 } else {
-                    LevelSettings settings = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(), WorldDataConfiguration.DEFAULT);
-                    mc.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(42L, false, false),
-                            access -> access.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
-                            mc.screen);
+                    // Same as the Superflat preset of the create world screen.
+                    RegistryAccess.RegistryHolder registries = RegistryAccess.builtin();
+                    Registry<Biome> biomes = registries.registryOrThrow(Registry.BIOME_REGISTRY);
+                    Registry<DimensionType> dimensions = registries.registryOrThrow(Registry.DIMENSION_TYPE_REGISTRY);
+                    Registry<NoiseGeneratorSettings> noise = registries.registryOrThrow(Registry.NOISE_GENERATOR_SETTINGS_REGISTRY);
+                    WorldGenSettings generation = new WorldGenSettings(42L, false, false, WorldGenSettings.withOverworld(dimensions,
+                            DimensionType.defaultDimensions(dimensions, biomes, noise, 42L),
+                            new FlatLevelSource(FlatLevelGeneratorSettings.getDefault(biomes))));
+                    LevelSettings settings = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, new GameRules(), DataPackConfig.DEFAULT);
+                    mc.createLevel(WORLD, settings, registries, generation);
                 }
             }
             return;
         }
-        if (mc.screen != null && !(mc.screen instanceof InventoryScreen) && !(mc.screen instanceof SettingsScreen) && !(mc.screen instanceof BrandingScreen) && !(mc.screen instanceof BannerScreen) && !(mc.screen instanceof GifScreen)
+        if (mc.screen != null && !(mc.screen instanceof InventoryScreen) && !(mc.screen instanceof SettingsScreen)
                 && !"config".equals(System.getProperty("animatedplayer.debug.scenario"))) {
             mc.setScreen(null);
         }
@@ -1390,11 +876,11 @@ public final class DebugHarness {
             sideCam.xo = fixedCam[0];
             sideCam.yo = fixedCam[1];
             sideCam.zo = fixedCam[2] - (flyer != null ? 1.0 : 0.0);
-            sideCam.setYRot((float) fixedCam[3]);
+            sideCam.yRot = (float) fixedCam[3];
             sideCam.yRotO = (float) fixedCam[3];
             sideCam.yHeadRot = (float) fixedCam[3];
             sideCam.yHeadRotO = (float) fixedCam[3];
-            sideCam.setXRot((float) fixedCam[4]);
+            sideCam.xRot = (float) fixedCam[4];
             sideCam.xRotO = (float) fixedCam[4];
             if (mc.getCameraEntity() != sideCam) {
                 mc.setCameraEntity(sideCam);
@@ -1404,11 +890,11 @@ public final class DebugHarness {
             sideCam.xo = player.xo - sideDistance;
             sideCam.yo = player.yo;
             sideCam.zo = player.zo;
-            sideCam.setYRot(-90.0F);
+            sideCam.yRot = -90.0F;
             sideCam.yRotO = -90.0F;
             sideCam.yHeadRot = -90.0F;
             sideCam.yHeadRotO = -90.0F;
-            sideCam.setXRot(10.0F);
+            sideCam.xRot = 10.0F;
             sideCam.xRotO = 10.0F;
             if (mc.getCameraEntity() != sideCam) {
                 mc.setCameraEntity(sideCam);
@@ -1422,7 +908,7 @@ public final class DebugHarness {
 
     private static void fly(boolean flying) {
         LocalPlayer player = Minecraft.getInstance().player;
-        player.getAbilities().flying = flying;
+        player.abilities.flying = flying;
         player.onUpdateAbilities();
     }
 
@@ -1445,12 +931,28 @@ public final class DebugHarness {
         }
     }
 
+    /** Mounts the nearest entity of that type, or dismounts with null (no /ride command before 1.19.4). */
+    private static void rideNearest(String type) {
+        MinecraftServer server = mc().getSingleplayerServer();
+        UUID id = mc().player.getUUID();
+        server.execute(() -> {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (type == null) {
+                player.stopRiding();
+                return;
+            }
+            EntityType.byString(type).ifPresent(entityType -> player.getLevel()
+                    .getEntities(entityType, player.getBoundingBox().inflate(8.0), entity -> true)
+                    .stream().findFirst().ifPresent(entity -> player.startRiding(entity, true)));
+        });
+    }
+
     private static void cmd(String command) {
-        Minecraft.getInstance().player.connection.sendUnsignedCommand(command);
+        Minecraft.getInstance().player.chat("/" + command);
     }
 
     private static void shot(String name) {
         Minecraft mc = Minecraft.getInstance();
-        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), msg -> System.out.println("[AnimatedPlayer debug] " + msg.getString()));
+        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getWindow().getWidth(), mc.getWindow().getHeight(), mc.getMainRenderTarget(), msg -> System.out.println("[AnimatedPlayer debug] " + msg.getString()));
     }
 }

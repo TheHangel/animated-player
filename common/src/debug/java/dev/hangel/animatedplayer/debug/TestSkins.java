@@ -7,7 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.client.resources.PlayerSkin;
+import dev.hangel.animatedplayer.client.PlayerSkin;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import dev.hangel.animatedplayer.AnimatedPlayer;
@@ -46,7 +46,7 @@ final class TestSkins {
         // Eyes on the face so the head orientation is readable.
         img.setPixelRGBA(10, 12, 0xFF000000);
         img.setPixelRGBA(13, 12, 0xFF000000);
-        ResourceLocation location = ResourceLocation.fromNamespaceAndPath(AnimatedPlayer.MODID, "debug/" + name);
+        ResourceLocation location = new ResourceLocation(AnimatedPlayer.MODID, "debug/" + name);
         Minecraft.getInstance().getTextureManager().register(location, new DynamicTexture(img));
         return location;
     }
@@ -60,7 +60,7 @@ final class TestSkins {
         face(img, 11, 1, 1, 16, BLUE, false);
         face(img, 1, 0, 10, 1, WHITE, false);
         face(img, 11, 0, 10, 1, WHITE, false);
-        ResourceLocation location = ResourceLocation.fromNamespaceAndPath(AnimatedPlayer.MODID, "debug/" + name);
+        ResourceLocation location = new ResourceLocation(AnimatedPlayer.MODID, "debug/" + name);
         Minecraft.getInstance().getTextureManager().register(location, new DynamicTexture(img));
         return location;
     }
@@ -109,8 +109,33 @@ final class TestSkins {
         }
 
         @Override
-        public PlayerSkin getSkin() {
-            return this.skin;
+        public ResourceLocation getSkinTextureLocation() {
+            return this.skin.texture();
+        }
+
+        @Override
+        public ResourceLocation getCloakTextureLocation() {
+            return this.skin.capeTexture();
+        }
+
+        @Override
+        public ResourceLocation getElytraTextureLocation() {
+            return this.skin.elytraTexture();
+        }
+
+        @Override
+        public boolean isSkinLoaded() {
+            return true;
+        }
+
+        @Override
+        public boolean isCapeLoaded() {
+            return this.skin.capeTexture() != null;
+        }
+
+        @Override
+        public String getModelName() {
+            return this.skin.model() == PlayerSkin.Model.SLIM ? "slim" : "default";
         }
 
         void giveParrots() {
@@ -125,6 +150,6 @@ final class TestSkins {
     }
 
     static PlayerSkin skin(ResourceLocation texture, boolean slim) {
-        return new PlayerSkin(texture, null, null, null, slim ? PlayerSkin.Model.SLIM : PlayerSkin.Model.WIDE, true);
+        return new PlayerSkin(texture, null, null, slim ? PlayerSkin.Model.SLIM : PlayerSkin.Model.WIDE);
     }
 }

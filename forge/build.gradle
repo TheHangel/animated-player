@@ -1,0 +1,48 @@
+base.archivesName = "${mod_id}-forge"
+
+// Common code and resources are part of this jar.
+sourceSets {
+    main {
+        java.srcDir project(':common').file('src/main/java')
+        resources.srcDir project(':common').file('src/main/resources')
+    }
+    debug.java.srcDir project(':common').file('src/debug/java')
+}
+
+loom {
+    forge {
+        mixinConfig "${mod_id}.mixins.json"
+    }
+    // The dev mod is the main source set (Loom's default entry) plus the debug harness.
+    mods {
+        main {
+            sourceSet sourceSets.debug
+        }
+    }
+    runs {
+        debugClient {
+            client()
+            name 'Debug Client'
+            source sourceSets.debug
+            programArgs '-mixin.config', 'animatedplayer_debug.mixins.json'
+            // ./gradlew :forge:runDebugClient -Pscenario=skins
+            property 'animatedplayer.debug', 'true'
+            property 'animatedplayer.debug.scenario', (project.findProperty('scenario') ?: 'full').toString()
+            property 'animatedplayer.debug.setup', (project.findProperty('setup') ?: '').toString()
+            property 'animatedplayer.debug.skinFile', (project.findProperty('skinFile') ?: '').toString()
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings loom.officialMojangMappings()
+    forge "net.minecraftforge:forge:${forge_version}"
+}
+
+processResources {
+    inputs.properties rootProject.modProperties
+    filesMatching('META-INF/mods.toml') {
+        expand rootProject.modProperties
+    }
+}

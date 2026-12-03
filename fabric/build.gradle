@@ -1,7 +1,3 @@
-plugins {
-    id 'fabric-loom'
-}
-
 base.archivesName = "${mod_id}-fabric"
 
 // Common code and resources are part of this jar.
@@ -10,11 +6,7 @@ sourceSets {
         java.srcDir project(':common').file('src/main/java')
         resources.srcDir project(':common').file('src/main/resources')
     }
-    debug {
-        java.srcDir project(':common').file('src/debug/java')
-        compileClasspath += main.compileClasspath
-        runtimeClasspath += main.runtimeClasspath
-    }
+    debug.java.srcDir project(':common').file('src/debug/java')
 }
 
 loom {
@@ -46,13 +38,13 @@ repositories {
 
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
-    // Mojang names, as in common and NeoForge.
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
     // Optional: config screen entry in Mod Menu. Also in the dev runs, to try that screen.
-    modCompileOnly "com.terraformersmc:modmenu:${modmenu_version}"
-    modLocalRuntime "com.terraformersmc:modmenu:${modmenu_version}"
+    // Not transitive: this Mod Menu version would bring an old Fabric Loader and Fabric API.
+    modCompileOnly("com.terraformersmc:modmenu:${modmenu_version}") { transitive = false }
+    modLocalRuntime("com.terraformersmc:modmenu:${modmenu_version}") { transitive = false }
 }
 
 processResources {
@@ -61,3 +53,22 @@ processResources {
         expand rootProject.modProperties
     }
 }
+
+// Fabric API 1.16 reads a mod's resources from one root path only: for the dev runs, the compile step also copies
+// the resources next to the classes (the jar is not affected).
+['main', 'debug'].each { name ->
+    def sourceSet = sourceSets[name]
+    tasks.named(sourceSet.compileJavaTaskName) {
+        dependsOn sourceSet.processResourcesTaskName
+        def resources = sourceSet.output.resourcesDir
+        def classes = destinationDirectory
+        doLast {
+            project.copy {
+                from resources
+                into classes
+            }
+        }
+    }
+}
+// The resources copied next to the classes for the dev runs are the same files: one copy in the jar.
+tasks.named('jar') { duplicatesStrategy = DuplicatesStrategy.EXCLUDE }

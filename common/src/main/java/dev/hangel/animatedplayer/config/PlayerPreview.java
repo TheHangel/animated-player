@@ -2,29 +2,29 @@ package dev.hangel.animatedplayer.config;
 
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.math.Vector3f;
 import dev.hangel.animatedplayer.client.ClientProxy;
 import dev.hangel.animatedplayer.client.ModelPlayer;
 import dev.hangel.animatedplayer.client.PlayerData;
 import dev.hangel.animatedplayer.client.SkinInfo;
 import com.mojang.authlib.GameProfile;
-import com.mojang.authlib.yggdrasil.ProfileResult;
+import com.mojang.authlib.minecraft.MinecraftProfileTexture;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.DefaultPlayerSkin;
-import net.minecraft.client.resources.PlayerSkin;
+import dev.hangel.animatedplayer.client.PlayerSkin;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
-import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.client.renderer.block.model.ItemTransforms;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import org.joml.Quaternionf;
 
 /**
  * The animated player of the settings screen. No player entity is needed (it works from the title screen): the
@@ -44,7 +44,7 @@ public final class PlayerPreview {
 
     private static final int FULL_BRIGHT = 15728880;
     /** The mod's copy of the default wide Steve, with face animation pixels. */
-    public static final ResourceLocation STEVE = ResourceLocation.fromNamespaceAndPath("animatedplayer", "textures/skins/wide/steve.png");
+    public static final ResourceLocation STEVE = new ResourceLocation("animatedplayer", "textures/skins/wide/steve.png");
 
     private final PlayerData data = new PlayerData();
     private ModelPlayer wideModel;
@@ -243,7 +243,7 @@ public final class PlayerPreview {
     }
 
     /** Draws the preview centred in the box, the head following the mouse (or looking around for that demo). */
-    public void render(GuiGraphics graphics, int x0, int y0, int x1, int y1, int mouseX, int mouseY, float partialTick) {
+    public void render(PoseStack guiPose, int x0, int y0, int x1, int y1, int mouseX, int mouseY, float partialTick) {
         if (this.frozen) {
             partialTick = 1.0F;
         }
@@ -284,7 +284,7 @@ public final class PlayerPreview {
         } else {
             // Same mapping as the inventory player: the head turns towards the mouse.
             headYaw = Mth.clamp((float) Math.atan((cx - mouseX) / 40.0F) * 40.0F, -60.0F, 60.0F)
-                    * Mth.cos((this.yaw - 180.0F) * Mth.DEG_TO_RAD);
+                    * Mth.cos((this.yaw - 180.0F) * ((float) Math.PI / 180.0F));
             headPitch = Mth.clamp(-(float) Math.atan((cy - size * 0.9F - mouseY) / 40.0F) * 20.0F, -30.0F, 30.0F);
         }
         float swing = Mth.lerp(partialTick, this.prevLimbSwing, this.limbSwing);
@@ -300,36 +300,34 @@ public final class PlayerPreview {
 
         float bodyYaw = this.yaw;
 
-        graphics.enableScissor(x0, y0, x1, y1);
-        PoseStack pose = graphics.pose();
-        pose.pushPose();
+        Window window = minecraft.getWindow();
+        double scale = window.getGuiScale();
+        RenderSystem.enableScissor((int) (x0 * scale), (int) (window.getHeight() - y1 * scale), (int) ((x1 - x0) * scale), (int) ((y1 - y0) * scale));
+        PoseStack pose = new PoseStack();
         // Same transforms as InventoryScreen#renderEntityInInventory, then LivingEntityRenderer#render.
         pose.translate(cx, cy, 100.0F);
         pose.scale(size, size, -size);
         pose.translate(0.0F, 0.9F, 0.0F);
-        pose.mulPose(new Quaternionf().rotateZ((float) Math.PI));
-        pose.mulPose(Axis.YP.rotationDegrees(180.0F - bodyYaw));
+        pose.mulPose(Vector3f.ZP.rotationDegrees(180.0F));
+        pose.mulPose(Vector3f.YP.rotationDegrees(180.0F - bodyYaw));
         pose.scale(-1.0F, -1.0F, 1.0F);
         pose.scale(0.9375F, 0.9375F, 0.9375F);
         pose.translate(0.0F, -1.501F, 0.0F);
-        Lighting.setupForEntityInInventory();
-        MultiBufferSource.BufferSource buffer = graphics.bufferSource();
-        model.renderToBuffer(pose, buffer.getBuffer(model.renderType(texture)), FULL_BRIGHT, OverlayTexture.NO_OVERLAY, -1);
+        MultiBufferSource.BufferSource buffer = minecraft.renderBuffers().bufferSource();
+        model.renderToBuffer(pose, buffer.getBuffer(model.renderType(texture)), FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
         if (sword) {
             pose.pushPose();
             model.translateToHand(HumanoidArm.RIGHT, pose);
             // ItemInHandLayer#renderArmWithItem.
-            pose.mulPose(Axis.XP.rotationDegrees(-90.0F));
-            pose.mulPose(Axis.YP.rotationDegrees(180.0F));
+            pose.mulPose(Vector3f.XP.rotationDegrees(-90.0F));
+            pose.mulPose(Vector3f.YP.rotationDegrees(180.0F));
             pose.translate(1.0F / 16.0F, 0.125F, -0.625F);
-            minecraft.getItemRenderer().renderStatic(new ItemStack(Items.IRON_SWORD), ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
-                    FULL_BRIGHT, OverlayTexture.NO_OVERLAY, pose, buffer, null, 0);
+            minecraft.getItemRenderer().renderStatic(new ItemStack(Items.IRON_SWORD), ItemTransforms.TransformType.THIRD_PERSON_RIGHT_HAND,
+                    FULL_BRIGHT, OverlayTexture.NO_OVERLAY, pose, buffer);
             pose.popPose();
         }
-        graphics.flush();
-        pose.popPose();
-        Lighting.setupFor3DItems();
-        graphics.disableScissor();
+        buffer.endBatch();
+        RenderSystem.disableScissor();
     }
 
     /** Profile with its textures, fetched once from the session server (the session's profile has none). */
@@ -342,29 +340,36 @@ public final class PlayerPreview {
     private static PlayerSkin ownSkin() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player != null) {
-            return minecraft.player.getSkin();
+            return PlayerSkin.of(minecraft.player);
         }
-        GameProfile session = minecraft.getGameProfile();
+        GameProfile session = minecraft.getUser().getGameProfile();
         if (ownProfile == null) {
-            ownProfile = CompletableFuture.supplyAsync(() -> {
-                ProfileResult result = minecraft.getMinecraftSessionService().fetchProfile(session.getId(), false);
-                return result != null ? result.profile() : session;
-            }, Util.backgroundExecutor()).exceptionally(e -> session);
+            ownProfile = CompletableFuture.supplyAsync(() -> minecraft.getMinecraftSessionService().fillProfileProperties(session, false),
+                    Util.backgroundExecutor()).exceptionally(e -> session);
         }
         GameProfile profile = ownProfile.getNow(null);
-        return profile != null ? minecraft.getSkinManager().getInsecureSkin(profile) : DefaultPlayerSkin.get(session);
+        if (profile != null) {
+            Map<MinecraftProfileTexture.Type, MinecraftProfileTexture> textures = minecraft.getSkinManager().getInsecureSkinInformation(profile);
+            MinecraftProfileTexture skin = textures.get(MinecraftProfileTexture.Type.SKIN);
+            if (skin != null) {
+                ResourceLocation location = minecraft.getSkinManager().registerTexture(skin, MinecraftProfileTexture.Type.SKIN);
+                return new PlayerSkin(location, null, null, PlayerSkin.Model.byName(skin.getMetadata("model")));
+            }
+        }
+        return new PlayerSkin(DefaultPlayerSkin.getDefaultSkin(session.getId()), null, null,
+                PlayerSkin.Model.byName(DefaultPlayerSkin.getSkinModelName(session.getId())));
     }
 
     private ModelPlayer model(boolean slim) {
         Minecraft minecraft = Minecraft.getInstance();
         if (slim) {
             if (this.slimModel == null) {
-                this.slimModel = new ModelPlayer(minecraft.getEntityModels().bakeLayer(ModelLayers.PLAYER_SLIM), true, 0.0F, false);
+                this.slimModel = new ModelPlayer(true, 0.0F, false);
             }
             return this.slimModel;
         }
         if (this.wideModel == null) {
-            this.wideModel = new ModelPlayer(minecraft.getEntityModels().bakeLayer(ModelLayers.PLAYER), false, 0.0F, false);
+            this.wideModel = new ModelPlayer(false, 0.0F, false);
         }
         return this.wideModel;
     }

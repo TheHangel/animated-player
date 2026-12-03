@@ -79,7 +79,7 @@ public final class SkinInfo implements ModelBox.SkinPixels {
         if (cached != null) {
             return cached;
         }
-        AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(location, null);
+        AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(location);
         SkinInfo info = null;
         if (texture instanceof SkinInfoHolder holder) {
             // Downloaded skin: filled in by MixinHttpTexture when the image was processed. If it was not (another
@@ -148,11 +148,11 @@ public final class SkinInfo implements ModelBox.SkinPixels {
 
     /** Default skins (Steve, Alex...) and resource pack skins are plain resources. */
     private static SkinInfo readResource(ResourceLocation location) {
-        Optional<Resource> resource = Minecraft.getInstance().getResourceManager().getResource(location);
-        if (resource.isEmpty()) {
+        if (!Minecraft.getInstance().getResourceManager().hasResource(location)) {
             return null;
         }
-        try (InputStream stream = resource.get().open(); NativeImage image = NativeImage.read(stream)) {
+        try (Resource resource = Minecraft.getInstance().getResourceManager().getResource(location);
+             InputStream stream = resource.getInputStream(); NativeImage image = NativeImage.read(stream)) {
             return new SkinInfo(FaceFeatures.read(image), image);
         } catch (IOException e) {
             AnimatedPlayer.LOGGER.warn("Cannot read skin {}", location, e);
@@ -177,7 +177,47 @@ public final class SkinInfo implements ModelBox.SkinPixels {
      * downloaded skins opaque, which turned erased (transparent but coloured) pixels into "eyes" before.
      * Must be read on the image as downloaded, before that processing.
      */
-    public record FaceFeatures(boolean eyes1, boolean eyes2, boolean eyes3, boolean eyebrows, boolean mouth, long[] painted) {
+    public static final class FaceFeatures {
+        private final boolean eyes1;
+        private final boolean eyes2;
+        private final boolean eyes3;
+        private final boolean eyebrows;
+        private final boolean mouth;
+        private final long[] painted;
+
+        public FaceFeatures(boolean eyes1, boolean eyes2, boolean eyes3, boolean eyebrows, boolean mouth, long[] painted) {
+            this.eyes1 = eyes1;
+            this.eyes2 = eyes2;
+            this.eyes3 = eyes3;
+            this.eyebrows = eyebrows;
+            this.mouth = mouth;
+            this.painted = painted;
+        }
+
+        public boolean eyes1() {
+            return this.eyes1;
+        }
+
+        public boolean eyes2() {
+            return this.eyes2;
+        }
+
+        public boolean eyes3() {
+            return this.eyes3;
+        }
+
+        public boolean eyebrows() {
+            return this.eyebrows;
+        }
+
+        public boolean mouth() {
+            return this.mouth;
+        }
+
+        public long[] painted() {
+            return this.painted;
+        }
+
         public static final FaceFeatures NONE = new FaceFeatures(false, false, false, false, false, new long[64]);
 
         public static FaceFeatures read(NativeImage img) {

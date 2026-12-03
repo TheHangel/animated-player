@@ -62,7 +62,7 @@ public class PlayerData {
 
     /** Runs every tick until the current skin has been read (instantly for cached skins). */
     public void initTextureInfo(AbstractClientPlayer player) {
-        ResourceLocation skin = player.getSkin().texture();
+        ResourceLocation skin = PlayerSkin.of(player).texture();
         // A player starts with a default skin until theirs is downloaded (or changes skin): read again on every change.
         if (this.textureInfo.init && skin.equals(this.textureInfo.skin)) {
             return;
@@ -112,7 +112,7 @@ public class PlayerData {
             return true;
         }
         if (!stack.isEmpty()) {
-            if (stack.is(ItemTags.SWORDS)) {
+            if (stack.getItem() instanceof net.minecraft.world.item.SwordItem) {
                 return true;
             }
             return isUsing(player, stack, UseAnim.BOW);
@@ -121,7 +121,7 @@ public class PlayerData {
     }
 
     public boolean isAirborne(Player player) {
-        return this.isAirborne = !player.onGround() && !player.isInWater() && !player.isEyeInFluid(FluidTags.LAVA) && !player.isSleeping();
+        return this.isAirborne = !player.isOnGround() && !player.isInWater() && !player.isEyeInFluid(FluidTags.LAVA) && !player.isSleeping();
     }
 
     public boolean isBlocking(Player player, ItemStack stack) {

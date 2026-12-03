@@ -31,7 +31,7 @@ public final class DebugFabric implements ClientModInitializer {
         if (DebugHarness.sideCamera() == null || player == null || mc.getCameraEntity() == player || context.consumers() == null) {
             return;
         }
-        float partialTick = context.tickCounter().getGameTimeDeltaPartialTick(false);
+        float partialTick = context.tickDelta();
         Vec3 cam = context.camera().getPosition();
         double x = Mth.lerp(partialTick, player.xo, player.getX()) - cam.x;
         double y = Mth.lerp(partialTick, player.yo, player.getY()) - cam.y;
@@ -39,6 +39,6 @@ public final class DebugFabric implements ClientModInitializer {
         PoseStack poseStack = context.matrixStack() != null ? context.matrixStack() : new PoseStack();
         EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
         int light = dispatcher.getPackedLightCoords(player, partialTick);
-        dispatcher.render(player, x, y, z, Mth.lerp(partialTick, player.yRotO, player.getYRot()), partialTick, poseStack, context.consumers(), light);
+        dispatcher.render(player, x, y, z, Mth.lerp(partialTick, player.yRotO, player.yRot), partialTick, poseStack, context.consumers(), light);
     }
 }

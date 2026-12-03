@@ -21,10 +21,10 @@
     "animatedplayer.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=0.16.0",
-    "fabric-api": "*",
+    "fabricloader": ">=0.14.0",
+    "fabric": "*",
     "minecraft": "${minecraft_version}",
-    "java": ">=21"
+    "java": ">=8"
   },
   "suggests": {
     "modmenu": "*"

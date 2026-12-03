@@ -4,7 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
@@ -25,18 +25,18 @@ import dev.hangel.animatedplayer.client.ModelPlayer;
  */
 @Mixin(PlayerRenderer.class)
 public abstract class MixinPlayerRenderer {
-    @Inject(method = "<init>", at = @At("TAIL"))
-    private void animatedplayer$install(EntityRendererProvider.Context context, boolean slim, CallbackInfo ci) {
-        ClientProxy.install((PlayerRenderer) (Object) this, context, slim);
+    @Inject(method = "<init>(Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;Z)V", at = @At("TAIL"))
+    private void animatedplayer$install(EntityRenderDispatcher dispatcher, boolean slim, CallbackInfo ci) {
+        ClientProxy.install((PlayerRenderer) (Object) this, slim);
     }
 
-    @Redirect(method = "setupRotations(Lnet/minecraft/client/player/AbstractClientPlayer;Lcom/mojang/blaze3d/vertex/PoseStack;FFFF)V",
+    @Redirect(method = "setupRotations(Lnet/minecraft/client/player/AbstractClientPlayer;Lcom/mojang/blaze3d/vertex/PoseStack;FFF)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/AbstractClientPlayer;isFallFlying()Z"))
     private boolean animatedplayer$noGlideRotation(AbstractClientPlayer player) {
         return ClientProxy.useVanilla(player) && player.isFallFlying();
     }
 
-    @Redirect(method = "setupRotations(Lnet/minecraft/client/player/AbstractClientPlayer;Lcom/mojang/blaze3d/vertex/PoseStack;FFFF)V",
+    @Redirect(method = "setupRotations(Lnet/minecraft/client/player/AbstractClientPlayer;Lcom/mojang/blaze3d/vertex/PoseStack;FFF)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/AbstractClientPlayer;getSwimAmount(F)F"))
     private float animatedplayer$noSwimRotation(AbstractClientPlayer player, float partialTick) {
         return ClientProxy.useVanilla(player) ? player.getSwimAmount(partialTick) : 0.0F;

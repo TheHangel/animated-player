@@ -2,9 +2,9 @@ package dev.hangel.animatedplayer.client.model;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
-import org.joml.Vector4f;
+import com.mojang.math.Matrix4f;
+import com.mojang.math.Vector3f;
+import com.mojang.math.Vector4f;
 
 /**
  * Port of the 1.7.10 ModelBox merged with the mod's ModelBoxUV: a cuboid whose six faces can each get
@@ -164,10 +164,10 @@ public class ModelBox {
                 continue;
             }
             Quad quad = this.quadList[side];
-            pose.transformNormal(quad.nx, quad.ny, quad.nz, normal);
+            Vertices.normal(pose, quad.nx, quad.ny, quad.nz, normal);
             for (int v = 0; v < 4; v++) {
-                matrix.transform(quad.x[v] / 16.0F, quad.y[v] / 16.0F, quad.z[v] / 16.0F, 1.0F, pos);
-                consumer.addVertex(pos.x(), pos.y(), pos.z(), color, quad.u[v], quad.v[v], overlay, light, normal.x(), normal.y(), normal.z());
+                Vertices.transform(matrix, quad.x[v] / 16.0F, quad.y[v] / 16.0F, quad.z[v] / 16.0F, 1.0F, pos);
+                Vertices.put(consumer, pos.x(), pos.y(), pos.z(), color, quad.u[v], quad.v[v], overlay, light, normal.x(), normal.y(), normal.z());
             }
         }
     }
@@ -195,15 +195,11 @@ public class ModelBox {
                 this.u[i] = us[src];
                 this.v[i] = vs[src];
             }
-            Vector3f a = new Vector3f(this.x[2] - this.x[1], this.y[2] - this.y[1], this.z[2] - this.z[1]);
-            Vector3f b = new Vector3f(this.x[0] - this.x[1], this.y[0] - this.y[1], this.z[0] - this.z[1]);
-            Vector3f n = a.cross(b);
-            if (n.lengthSquared() > 0.0F) {
-                n.normalize();
-            }
-            this.nx = n.x();
-            this.ny = n.y();
-            this.nz = n.z();
+            float[] n = Vertices.faceNormal(this.x[2] - this.x[1], this.y[2] - this.y[1], this.z[2] - this.z[1],
+                    this.x[0] - this.x[1], this.y[0] - this.y[1], this.z[0] - this.z[1]);
+            this.nx = n[0];
+            this.ny = n[1];
+            this.nz = n[2];
         }
     }
 }

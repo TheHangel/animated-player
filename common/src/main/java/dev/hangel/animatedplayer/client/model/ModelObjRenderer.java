@@ -2,7 +2,7 @@ package dev.hangel.animatedplayer.client.model;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
+import com.mojang.math.Vector3f;
 import dev.hangel.animatedplayer.config.ModSettings;
 
 /**
@@ -44,7 +44,7 @@ public class ModelObjRenderer extends ModelRenderer {
         poseStack.pushPose();
         poseStack.scale(this.theScale, this.theScale, this.theScale);
         poseStack.scale(0.76F, 0.76F, 0.76F);
-        poseStack.mulPose(Axis.XP.rotationDegrees(180.0F));
+        poseStack.mulPose(Vector3f.XP.rotationDegrees(180.0F));
         this.model.renderAll(poseStack.last(), consumer, light, overlay, color);
         poseStack.popPose();
     }

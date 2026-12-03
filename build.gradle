@@ -1,21 +1,36 @@
-// Multi-loader layout: common (shared code, vanilla only), neoforge and fabric (entry points, loader hooks).
+// Multi-loader layout: common (shared code, vanilla only), forge and fabric (entry points, loader hooks).
 // The loader projects compile the common sources and resources into their own jar.
+// Architectury Loom builds both loaders (Mojang names, remapped to SRG for Forge and intermediary for Fabric).
 plugins {
-    id 'net.neoforged.moddev' version '2.0.148' apply false
-    id 'fabric-loom' version '1.11.8' apply false
+    id 'dev.architectury.loom' version '1.11.458' apply false
 }
 
 subprojects {
     apply plugin: 'java'
+    apply plugin: 'dev.architectury.loom'
 
     group = mod_group_id
     version = "${minecraft_version}-${mod_version}"
 
-    java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+    // Minecraft 1.16.5 runs on Java 8: the jars are Java 8 bytecode. Jabel lets the sources keep the newer syntax
+    // (switch expressions, pattern matching for instanceof, var); the Java 8 API only.
+    java.toolchain.languageVersion = JavaLanguageVersion.of(8)
 
-    tasks.withType(JavaCompile).configureEach {
+    repositories {
+        mavenCentral()
+    }
+
+    dependencies {
+        annotationProcessor 'com.github.bsideup.jabel:jabel-javac-plugin:1.0.0'
+        compileOnly 'com.github.bsideup.jabel:jabel-javac-plugin:1.0.0'
+    }
+
+    // Only the project's own sources (ForgeGradle also compiles Forge's injected sources with its own JavaCompile tasks).
+    tasks.withType(JavaCompile).matching { it.name in ['compileJava', 'compileDebugJava'] }.configureEach {
         options.encoding = 'UTF-8'
-        options.release = 21
+        sourceCompatibility = '17'
+        options.release = 8
+        javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(17) }
     }
 
     // The license text ships in every jar.
@@ -28,18 +43,20 @@ subprojects {
     // Dev-only test driver (runDebugClient, automatic screenshots); never shipped in the jars.
     sourceSets {
         debug {
-            compileClasspath += main.output
-            runtimeClasspath += main.output
+            compileClasspath += main.output + main.compileClasspath
+            runtimeClasspath += main.output + main.runtimeClasspath
         }
+    }
+    configurations {
+        debugAnnotationProcessor.extendsFrom annotationProcessor
     }
 }
 
-// The values the loader metadata files (neoforge.mods.toml, fabric.mod.json) are expanded with.
+// The values the loader metadata files (mods.toml, fabric.mod.json) are expanded with.
 ext.modProperties = [
         minecraft_version      : minecraft_version,
         minecraft_version_range: minecraft_version_range,
-        neo_version            : neo_version,
-        neo_version_range      : neo_version_range,
+        forge_version_range    : forge_version_range,
         mod_id                 : mod_id,
         mod_name               : mod_name,
         mod_version            : "${minecraft_version}-${mod_version}",

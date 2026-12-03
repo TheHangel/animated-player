@@ -1,21 +1,25 @@
 package dev.hangel.animatedplayer.config;
 
-import java.util.ArrayList;
+import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
-import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TranslatableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
@@ -27,20 +31,23 @@ import net.minecraft.util.Mth;
 public class SettingsScreen extends Screen {
     private static final String PREFIX = "animatedplayer.configuration.";
     /** What the preview shows while an option is hovered or focused. */
-    private static final Map<ModSettings.Option<?>, PlayerPreview.Demo> DEMOS = Map.ofEntries(
-            Map.entry(ModSettings.ENABLED, PlayerPreview.Demo.CYCLE),
-            Map.entry(ModSettings.INTENSITY, PlayerPreview.Demo.WALK),
-            Map.entry(ModSettings.IDLE_ANIMATION, PlayerPreview.Demo.IDLE),
-            Map.entry(ModSettings.SWORD_ANIMATION, PlayerPreview.Demo.SWORD),
-            Map.entry(ModSettings.SUPERMAN_FLY, PlayerPreview.Demo.CREATIVE_FLIGHT),
-            Map.entry(ModSettings.ANIMATE_FACE, PlayerPreview.Demo.LOOK_AROUND),
-            Map.entry(ModSettings.EYE_MOVEMENT, PlayerPreview.Demo.LOOK_AROUND),
-            Map.entry(ModSettings.EYEBROW_EXPRESSIONS, PlayerPreview.Demo.EYEBROWS),
-            Map.entry(ModSettings.HUNGER_EYEBROWS, PlayerPreview.Demo.HUNGER),
-            Map.entry(ModSettings.BREATHLESS_MOUTH, PlayerPreview.Demo.BREATHLESS),
-            Map.entry(ModSettings.ROUNDED_LIMBS, PlayerPreview.Demo.JOINTS),
-            Map.entry(ModSettings.BETTER_HAT, PlayerPreview.Demo.IDLE),
-            Map.entry(ModSettings.SKIN_LAYERS_3D, PlayerPreview.Demo.WALK));
+    private static final Map<ModSettings.Option<?>, PlayerPreview.Demo> DEMOS = new HashMap<>();
+
+    static {
+        DEMOS.put(ModSettings.ENABLED, PlayerPreview.Demo.CYCLE);
+        DEMOS.put(ModSettings.INTENSITY, PlayerPreview.Demo.WALK);
+        DEMOS.put(ModSettings.IDLE_ANIMATION, PlayerPreview.Demo.IDLE);
+        DEMOS.put(ModSettings.SWORD_ANIMATION, PlayerPreview.Demo.SWORD);
+        DEMOS.put(ModSettings.SUPERMAN_FLY, PlayerPreview.Demo.CREATIVE_FLIGHT);
+        DEMOS.put(ModSettings.ANIMATE_FACE, PlayerPreview.Demo.LOOK_AROUND);
+        DEMOS.put(ModSettings.EYE_MOVEMENT, PlayerPreview.Demo.LOOK_AROUND);
+        DEMOS.put(ModSettings.EYEBROW_EXPRESSIONS, PlayerPreview.Demo.EYEBROWS);
+        DEMOS.put(ModSettings.HUNGER_EYEBROWS, PlayerPreview.Demo.HUNGER);
+        DEMOS.put(ModSettings.BREATHLESS_MOUTH, PlayerPreview.Demo.BREATHLESS);
+        DEMOS.put(ModSettings.ROUNDED_LIMBS, PlayerPreview.Demo.JOINTS);
+        DEMOS.put(ModSettings.BETTER_HAT, PlayerPreview.Demo.IDLE);
+        DEMOS.put(ModSettings.SKIN_LAYERS_3D, PlayerPreview.Demo.WALK);
+    }
 
     private final Screen parent;
     private final PlayerPreview preview = new PlayerPreview();
@@ -52,7 +59,7 @@ public class SettingsScreen extends Screen {
     private boolean draggingPreview;
 
     public SettingsScreen(Screen parent) {
-        super(Component.translatable(PREFIX + "title"));
+        super(new TranslatableComponent(PREFIX + "title"));
         this.parent = parent;
     }
 
@@ -63,30 +70,28 @@ public class SettingsScreen extends Screen {
     @Override
     protected void init() {
         this.list = new OptionList(this.minecraft, this.listWidth(), this.height - 64, 32);
-        this.list.setX(8);
+        this.list.setLeftPos(8);
         for (ModSettings.Section section : ModSettings.SECTIONS) {
-            this.list.addSection(Component.translatable(PREFIX + "section." + section.key()));
+            this.list.addSection(new TranslatableComponent(PREFIX + "section." + section.key()));
             for (ModSettings.Option<?> option : section.options()) {
                 this.list.addOption(option, this.createWidget(option));
             }
         }
-        this.addRenderableWidget(this.list);
+        this.children.add(this.list);
 
         int previewX = this.previewLeft();
         int previewWidth = this.width - 8 - previewX;
-        this.addRenderableWidget(CycleButton.<Boolean>builder(own -> Component.translatable(PREFIX + (own ? "preview.own_skin" : "preview.steve")))
-                .withValues(false, true)
-                .withInitialValue(this.preview.usesOwnSkin())
-                .create(previewX + previewWidth / 2 - 60, this.height - 54, 120, 20,
-                        Component.translatable(PREFIX + "preview.skin"), (button, own) -> this.preview.setOwnSkin(own)));
+        Boolean[] skins = {false, true};
+        this.addButton(new CycleButton<>(previewX + previewWidth / 2 - 60, this.height - 54, 120, 20,
+                new TranslatableComponent(PREFIX + "preview.skin"), skins, this.preview.usesOwnSkin(),
+                own -> new TranslatableComponent(PREFIX + (own ? "preview.own_skin" : "preview.steve")), this.preview::setOwnSkin));
 
         int buttonsY = this.height - 27;
-        this.addRenderableWidget(Button.builder(Component.translatable(PREFIX + "reset"), button -> {
+        this.addButton(new Button(this.width / 2 - 154, buttonsY, 150, 20, new TranslatableComponent(PREFIX + "reset"), button -> {
             ModSettings.resetAll();
-            this.rebuildWidgets();
-        }).bounds(this.width / 2 - 154, buttonsY, 150, 20).build());
-        this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> this.onClose())
-                .bounds(this.width / 2 + 4, buttonsY, 150, 20).build());
+            this.init(this.minecraft, this.width, this.height);
+        }));
+        this.addButton(new Button(this.width / 2 + 4, buttonsY, 150, 20, CommonComponents.GUI_DONE, button -> this.onClose()));
     }
 
     private int previewLeft() {
@@ -95,10 +100,12 @@ public class SettingsScreen extends Screen {
 
     private AbstractWidget createWidget(ModSettings.Option<?> option) {
         // No tooltips: the description is shown in the preview panel, which a tooltip would cover.
-        Component label = Component.translatable(PREFIX + option.key);
+        Component label = new TranslatableComponent(PREFIX + option.key);
         int width = this.listWidth() - 24;
         if (option instanceof ModSettings.BooleanOption bool) {
-            return CycleButton.onOffBuilder(bool.on()).create(0, 0, width, 20, label, (button, value) -> bool.set(value));
+            Boolean[] values = {false, true};
+            return new CycleButton<>(0, 0, width, 20, label, values, bool.on(),
+                    on -> on ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF, bool::set);
         }
         if (option instanceof ModSettings.IntOption integer) {
             return new IntSlider(width, label, integer);
@@ -107,10 +114,8 @@ public class SettingsScreen extends Screen {
     }
 
     private static <E extends Enum<E>> AbstractWidget enumButton(ModSettings.EnumOption<E> option, int width, Component label) {
-        return CycleButton.<E>builder(value -> Component.translatable(PREFIX + option.key + "." + value.name().toLowerCase(Locale.ROOT)))
-                .withValues(option.values)
-                .withInitialValue(option.get())
-                .create(0, 0, width, 20, label, (button, value) -> option.set(value));
+        return new CycleButton<>(0, 0, width, 20, label, option.values, option.get(),
+                value -> new TranslatableComponent(PREFIX + option.key + "." + value.name().toLowerCase(Locale.ROOT)), option::set);
     }
 
     @Override
@@ -130,23 +135,25 @@ public class SettingsScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void render(PoseStack graphics, int mouseX, int mouseY, float partialTick) {
+        this.renderBackground(graphics);
+        this.list.render(graphics, mouseX, mouseY, partialTick);
         super.render(graphics, mouseX, mouseY, partialTick);
-        graphics.drawCenteredString(this.font, this.title, this.width / 2, 12, 0xFFFFFF);
+        drawCenteredString(graphics, this.font, this.title, this.width / 2, 12, 0xFFFFFF);
         int x0 = this.previewLeft();
         int x1 = this.width - 8;
         int y0 = 32;
         int y1 = this.height - 60;
-        graphics.fill(x0, y0, x1, y1, 0x40000000);
+        fill(graphics, x0, y0, x1, y1, 0x40000000);
         int textY = y0 + 6;
         if (this.shown == null) {
-            graphics.drawCenteredString(this.font, Component.translatable(PREFIX + "preview.hint"), (x0 + x1) / 2, textY, 0xAAAAAA);
+            drawCenteredString(graphics, this.font, new TranslatableComponent(PREFIX + "preview.hint"), (x0 + x1) / 2, textY, 0xAAAAAA);
             textY += 12;
         } else {
-            graphics.drawCenteredString(this.font, Component.translatable(PREFIX + this.shown.key), (x0 + x1) / 2, textY, 0xFFFFFF);
+            drawCenteredString(graphics, this.font, new TranslatableComponent(PREFIX + this.shown.key), (x0 + x1) / 2, textY, 0xFFFFFF);
             textY += 12;
-            for (FormattedCharSequence line : this.font.split(Component.translatable(PREFIX + this.shown.key + ".tooltip"), x1 - x0 - 12)) {
-                graphics.drawString(this.font, line, x0 + 6, textY, 0xAAAAAA);
+            for (FormattedCharSequence line : this.font.split(new TranslatableComponent(PREFIX + this.shown.key + ".tooltip"), x1 - x0 - 12)) {
+                this.font.drawShadow(graphics, line, x0 + 6, textY, 0xAAAAAA);
                 textY += 10;
             }
         }
@@ -234,9 +241,9 @@ public class SettingsScreen extends Screen {
             int value = this.current();
             String unit = PREFIX + this.option.key + ".value";
             Component text = value == 0 && this.option == ModSettings.ANIMATION_DISTANCE
-                    ? Component.translatable(PREFIX + this.option.key + ".unlimited")
-                    : Component.translatable(unit, value);
-            this.setMessage(CommonComponents.optionNameValue(this.label, text));
+                    ? new TranslatableComponent(PREFIX + this.option.key + ".unlimited")
+                    : new TranslatableComponent(unit, value);
+            this.setMessage(new TranslatableComponent("options.generic_value", this.label, text));
         }
 
         @Override
@@ -247,7 +254,9 @@ public class SettingsScreen extends Screen {
 
     private static final class OptionList extends ContainerObjectSelectionList<OptionList.Entry> {
         OptionList(Minecraft minecraft, int width, int height, int y) {
-            super(minecraft, width, height, y, 24);
+            super(minecraft, width, height, y, y + height, 24);
+            this.setRenderBackground(false);
+            this.setRenderTopAndBottom(false);
         }
 
         void addSection(Component title) {
@@ -261,7 +270,7 @@ public class SettingsScreen extends Screen {
         /** The option under the mouse or with keyboard focus, if any. */
         ModSettings.Option<?> activeOption() {
             for (Entry entry : this.children()) {
-                if (entry.widget != null && entry.widget.isHoveredOrFocused()) {
+                if (entry.widget != null && (entry.widget.isHovered() || entry.widget.isFocused())) {
                     return entry.option;
                 }
             }
@@ -270,12 +279,23 @@ public class SettingsScreen extends Screen {
 
         @Override
         public int getRowWidth() {
-            return this.getWidth() - 24;
+            return this.width - 24;
+        }
+
+        /** Without the dirt top and bottom, rows are clipped to the list. */
+        @Override
+        public void render(PoseStack poseStack, int mouseX, int mouseY, float partialTick) {
+            Window window = Minecraft.getInstance().getWindow();
+            double scale = window.getGuiScale();
+            RenderSystem.enableScissor((int) (this.x0 * scale), (int) (window.getHeight() - this.y1 * scale),
+                    (int) (this.width * scale), (int) ((this.y1 - this.y0) * scale));
+            super.render(poseStack, mouseX, mouseY, partialTick);
+            RenderSystem.disableScissor();
         }
 
         @Override
         protected int getScrollbarPosition() {
-            return this.getX() + this.getWidth() - 6;
+            return this.x0 + this.width - 6;
         }
 
         static final class Entry extends ContainerObjectSelectionList.Entry<Entry> {
@@ -290,25 +310,57 @@ public class SettingsScreen extends Screen {
             }
 
             @Override
-            public void render(GuiGraphics graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY,
+            public void render(PoseStack graphics, int index, int top, int left, int width, int height, int mouseX, int mouseY,
                                boolean hovering, float partialTick) {
                 if (this.widget != null) {
-                    this.widget.setPosition(left, top + 2);
+                    this.widget.x = left;
+                    this.widget.y = top + 2;
                     this.widget.render(graphics, mouseX, mouseY, partialTick);
                 } else {
-                    graphics.drawString(Minecraft.getInstance().font, this.title, left, top + 10, 0xFFE070);
+                    Minecraft.getInstance().font.drawShadow(graphics, this.title, left, top + 10, 0xFFE070);
                 }
             }
 
             @Override
             public List<? extends GuiEventListener> children() {
-                return this.widget == null ? List.of() : List.of(this.widget);
+                return this.widget == null ? Collections.emptyList() : Collections.singletonList(this.widget);
             }
+        }
+    }
 
-            @Override
-            public List<? extends NarratableEntry> narratables() {
-                return this.widget == null ? new ArrayList<>() : List.of(this.widget);
+    /** "Label: value" button cycling through values (vanilla CycleButton came in 1.17). */
+    private static final class CycleButton<T> extends Button {
+        private final Component label;
+        private final T[] values;
+        private final Function<T, Component> names;
+        private int index;
+
+        CycleButton(int x, int y, int width, int height, Component label, T[] values, T initial, Function<T, Component> names, Consumer<T> onChange) {
+            super(x, y, width, height, label, button -> {
+            });
+            this.label = label;
+            this.values = values;
+            this.names = names;
+            for (int i = 0; i < values.length; i++) {
+                if (values[i].equals(initial)) {
+                    this.index = i;
+                }
             }
+            this.onChange = onChange;
+            this.updateMessage();
+        }
+
+        private final Consumer<T> onChange;
+
+        private void updateMessage() {
+            this.setMessage(new TranslatableComponent("options.generic_value", this.label, this.names.apply(this.values[this.index])));
+        }
+
+        @Override
+        public void onPress() {
+            this.index = (this.index + (Screen.hasShiftDown() ? this.values.length - 1 : 1)) % this.values.length;
+            this.updateMessage();
+            this.onChange.accept(this.values[this.index]);
         }
     }
 }
