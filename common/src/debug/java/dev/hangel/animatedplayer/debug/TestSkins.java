@@ -1,16 +1,17 @@
 package dev.hangel.animatedplayer.debug;
 
 import com.mojang.authlib.GameProfile;
-import com.mojang.blaze3d.platform.NativeImage;
+import dev.hangel.animatedplayer.AnimatedPlayer;
+import dev.hangel.animatedplayer.client.SkinInfo;
+import java.awt.image.BufferedImage;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.client.entity.EntityOtherPlayerMP;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.client.resources.PlayerSkin;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
-import dev.hangel.animatedplayer.AnimatedPlayer;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.World;
 
 /**
  * Debug-only skins and client-side players wearing them. The generated skins colour every cube face differently
@@ -29,7 +30,7 @@ final class TestSkins {
     }
 
     static ResourceLocation generate(String name, boolean slim) {
-        NativeImage img = new NativeImage(64, 64, true);
+        BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
         int arm = slim ? 3 : 4;
         cube(img, 0, 0, 8, 8, 8, false);
         cube(img, 32, 0, 8, 8, 8, true);
@@ -44,28 +45,29 @@ final class TestSkins {
         cube(img, 16, 48, 4, 12, 4, false);
         cube(img, 0, 48, 4, 12, 4, true);
         // Eyes on the face so the head orientation is readable.
-        img.setPixelRGBA(10, 12, 0xFF000000);
-        img.setPixelRGBA(13, 12, 0xFF000000);
-        ResourceLocation location = ResourceLocation.fromNamespaceAndPath(AnimatedPlayer.MODID, "debug/" + name);
-        Minecraft.getInstance().getTextureManager().register(location, new DynamicTexture(img));
+        img.setRGB(10, 12, 0xFF000000);
+        img.setRGB(13, 12, 0xFF000000);
+        ResourceLocation location = new ResourceLocation(AnimatedPlayer.MODID, "debug/" + name);
+        Minecraft.getMinecraft().getTextureManager().loadTexture(location, new DynamicTexture(img));
+        SkinInfo.register(location, img);
         return location;
     }
 
     /** Cape texture: red front, yellow back, so its orientation is readable. */
     static ResourceLocation generateCape(String name) {
-        NativeImage img = new NativeImage(64, 32, true);
+        BufferedImage img = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
         face(img, 1, 1, 10, 16, RED, false);
         face(img, 12, 1, 10, 16, YELLOW, false);
         face(img, 0, 1, 1, 16, BLUE, false);
         face(img, 11, 1, 1, 16, BLUE, false);
         face(img, 1, 0, 10, 1, WHITE, false);
         face(img, 11, 0, 10, 1, WHITE, false);
-        ResourceLocation location = ResourceLocation.fromNamespaceAndPath(AnimatedPlayer.MODID, "debug/" + name);
-        Minecraft.getInstance().getTextureManager().register(location, new DynamicTexture(img));
+        ResourceLocation location = new ResourceLocation(AnimatedPlayer.MODID, "debug/" + name);
+        Minecraft.getMinecraft().getTextureManager().loadTexture(location, new DynamicTexture(img));
         return location;
     }
 
-    private static void cube(NativeImage img, int ox, int oy, int w, int h, int d, boolean overlay) {
+    private static void cube(BufferedImage img, int ox, int oy, int w, int h, int d, boolean overlay) {
         face(img, ox, oy + d, d, h, RED, overlay);
         face(img, ox + d, oy + d, w, h, GREEN, overlay);
         face(img, ox + d + w, oy + d, d, h, BLUE, overlay);
@@ -74,7 +76,7 @@ final class TestSkins {
         face(img, ox + d + w, oy, w, d, MAGENTA, overlay);
     }
 
-    private static void face(NativeImage img, int x0, int y0, int w, int h, int rgb, boolean overlay) {
+    private static void face(BufferedImage img, int x0, int y0, int w, int h, int rgb, boolean overlay) {
         for (int x = 0; x < w; x++) {
             float shade = overlay ? 1.0F : 0.35F + 0.65F * x / Math.max(1, w - 1);
             for (int y = 0; y < h; y++) {
@@ -89,42 +91,62 @@ final class TestSkins {
                     g = (g + 255) / 2;
                     b = (b + 255) / 2;
                 }
-                // NativeImage is ABGR.
-                img.setPixelRGBA(x0 + x, y0 + y, 0xFF000000 | b << 16 | g << 8 | r);
+                img.setRGB(x0 + x, y0 + y, 0xFF000000 | r << 16 | g << 8 | b);
             }
         }
         if (!overlay) {
-            img.setPixelRGBA(x0, y0, 0xFF000000);
+            img.setRGB(x0, y0, 0xFF000000);
         }
     }
 
     /** A player only this client knows about, wearing the given skin. */
-    static final class FakePlayer extends RemotePlayer {
-        private final PlayerSkin skin;
+    static final class FakePlayer extends EntityOtherPlayerMP {
+        private final ResourceLocation skin;
+        private final ResourceLocation cape;
+        private final boolean slim;
 
-        FakePlayer(ClientLevel level, String name, PlayerSkin skin) {
-            super(level, new GameProfile(UUID.nameUUIDFromBytes(name.getBytes()), name));
+        FakePlayer(World world, String name, ResourceLocation skin, ResourceLocation cape, boolean slim) {
+            super(world, new GameProfile(UUID.nameUUIDFromBytes(name.getBytes()), name));
             this.skin = skin;
-            this.getEntityData().set(DATA_PLAYER_MODE_CUSTOMISATION, (byte) 0x7F);
+            this.cape = cape;
+            this.slim = slim;
+            // Every skin part shown (hat, jacket, sleeves, pants, cape).
+            this.dataManager.set(EntityPlayer.PLAYER_MODEL_FLAG, (byte) 0x7F);
         }
 
         @Override
-        public PlayerSkin getSkin() {
+        public ResourceLocation getLocationSkin() {
             return this.skin;
         }
 
-        void giveParrots() {
-            CompoundTag left = new CompoundTag();
-            left.putString("id", "minecraft:parrot");
-            left.putInt("Variant", 0);
-            CompoundTag right = left.copy();
-            right.putInt("Variant", 3);
-            this.setShoulderEntityLeft(left);
-            this.setShoulderEntityRight(right);
+        @Override
+        public ResourceLocation getLocationCape() {
+            return this.cape;
         }
-    }
 
-    static PlayerSkin skin(ResourceLocation texture, boolean slim) {
-        return new PlayerSkin(texture, null, null, null, slim ? PlayerSkin.Model.SLIM : PlayerSkin.Model.WIDE, true);
+        @Override
+        public boolean hasPlayerInfo() {
+            return true;
+        }
+
+        @Override
+        public boolean hasSkin() {
+            return true;
+        }
+
+        @Override
+        public String getSkinType() {
+            return this.slim ? "slim" : "default";
+        }
+
+        void giveParrots() {
+            NBTTagCompound left = new NBTTagCompound();
+            left.setString("id", "minecraft:parrot");
+            left.setInteger("Variant", 0);
+            NBTTagCompound right = left.copy();
+            right.setInteger("Variant", 3);
+            this.setLeftShoulderEntity(left);
+            this.setRightShoulderEntity(right);
+        }
     }
 }

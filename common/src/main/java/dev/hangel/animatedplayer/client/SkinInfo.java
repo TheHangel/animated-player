@@ -1,19 +1,20 @@
 package dev.hangel.animatedplayer.client;
 
-import com.mojang.blaze3d.platform.NativeImage;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.ThreadDownloadImageData;
+import net.minecraft.client.renderer.texture.ITextureObject;
 import net.minecraft.client.renderer.texture.SimpleTexture;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.client.renderer.texture.TextureUtil;
+import net.minecraft.client.resources.IResource;
+import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.common.ObfuscationReflectionHelper;
 import dev.hangel.animatedplayer.AnimatedPlayer;
 import dev.hangel.animatedplayer.client.model.ModelBox;
 
@@ -37,7 +38,7 @@ public final class SkinInfo implements ModelBox.SkinPixels {
     /** Pixels the skin's author painted: non-transparent in the image as authored (64 rows; 32 for old skins). */
     private final long[] paintedRows;
 
-    private SkinInfo(FaceFeatures face, NativeImage image) {
+    private SkinInfo(FaceFeatures face, BufferedImage image) {
         this.eyes1 = face.eyes1;
         this.eyes2 = face.eyes2;
         this.eyes3 = face.eyes3;
@@ -49,7 +50,7 @@ public final class SkinInfo implements ModelBox.SkinPixels {
         for (int y = 0; y < height; y++) {
             long row = 0L;
             for (int x = 0; x < width; x++) {
-                if ((image.getPixelRGBA(x, y) >>> 24) != 0) {
+                if ((image.getRGB(x, y) >>> 24) != 0) {
                     row |= 1L << x;
                 }
             }
@@ -57,7 +58,7 @@ public final class SkinInfo implements ModelBox.SkinPixels {
         }
     }
 
-    public static SkinInfo of(FaceFeatures face, NativeImage finalImage) {
+    public static SkinInfo of(FaceFeatures face, BufferedImage finalImage) {
         return new SkinInfo(face, finalImage);
     }
 
@@ -79,17 +80,12 @@ public final class SkinInfo implements ModelBox.SkinPixels {
         if (cached != null) {
             return cached;
         }
-        AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(location, null);
+        ITextureObject texture = Minecraft.getMinecraft().getTextureManager().getTexture(location);
         SkinInfo info = null;
-        if (texture instanceof SkinInfoHolder holder) {
-            // Downloaded skin: filled in by MixinHttpTexture when the image was processed. If it was not (another
-            // mod loading skins its own way, for instance), read the downloaded file from the game's skin cache.
-            info = holder.animatedplayer$getSkinInfo();
-            if (info == null) {
-                info = readCacheFile(location, holder.animatedplayer$getCacheFile());
-            }
-        } else if (texture instanceof DynamicTexture dynamic && dynamic.getPixels() != null) {
-            info = new SkinInfo(FaceFeatures.read(dynamic.getPixels()), dynamic.getPixels());
+        if (texture instanceof ThreadDownloadImageData) {
+            // Downloaded skin: read the downloaded file from the game's skin cache (once it is there).
+            info = readCacheFile(location, ObfuscationReflectionHelper.getPrivateValue(ThreadDownloadImageData.class,
+                    (ThreadDownloadImageData) texture, "field_152434_e"));
         } else if (texture == null || texture instanceof SimpleTexture) {
             // Resource skins (default skins, the mod's copies of them), loaded or not yet drawn.
             info = readResource(location);
@@ -106,16 +102,15 @@ public final class SkinInfo implements ModelBox.SkinPixels {
         if (file == null || !file.isFile()) {
             return null;
         }
-        try (InputStream stream = new FileInputStream(file); NativeImage raw = NativeImage.read(stream)) {
+        try (InputStream stream = new FileInputStream(file)) {
+            BufferedImage raw = TextureUtil.readBufferedImage(stream);
             if (LOGGED.add(location)) {
                 AnimatedPlayer.LOGGER.info("Skin {} read from the skin cache ({})", location, file);
             }
             FaceFeatures face = FaceFeatures.read(raw);
             if (raw.getHeight() == 32) {
                 // Old 64x32 skin: same layout as the game makes of it.
-                try (NativeImage converted = toModernLayout(raw)) {
-                    return new SkinInfo(face, converted);
-                }
+                return new SkinInfo(face, toModernLayout(raw));
             }
             return new SkinInfo(face, raw);
         } catch (IOException | IllegalArgumentException e) {
@@ -127,67 +122,113 @@ public final class SkinInfo implements ModelBox.SkinPixels {
     }
 
     /** A 64x32 skin in the 64x64 layout, as HttpTexture#processLegacySkin makes it (left limbs mirrored). */
-    private static NativeImage toModernLayout(NativeImage legacy) {
-        NativeImage image = new NativeImage(64, 64, true);
-        image.copyFrom(legacy);
-        image.fillRect(0, 32, 64, 32, 0);
-        image.copyRect(4, 16, 16, 32, 4, 4, true, false);
-        image.copyRect(8, 16, 16, 32, 4, 4, true, false);
-        image.copyRect(0, 20, 24, 32, 4, 12, true, false);
-        image.copyRect(4, 20, 16, 32, 4, 12, true, false);
-        image.copyRect(8, 20, 8, 32, 4, 12, true, false);
-        image.copyRect(12, 20, 16, 32, 4, 12, true, false);
-        image.copyRect(44, 16, -8, 32, 4, 4, true, false);
-        image.copyRect(48, 16, -8, 32, 4, 4, true, false);
-        image.copyRect(40, 20, 0, 32, 4, 12, true, false);
-        image.copyRect(44, 20, -8, 32, 4, 12, true, false);
-        image.copyRect(48, 20, -16, 32, 4, 12, true, false);
-        image.copyRect(52, 20, -8, 32, 4, 12, true, false);
+    private static BufferedImage toModernLayout(BufferedImage legacy) {
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        image.getGraphics().drawImage(legacy, 0, 0, null);
+        copyRect(image, 4, 16, 16, 32, 4, 4, true, false);
+        copyRect(image, 8, 16, 16, 32, 4, 4, true, false);
+        copyRect(image, 0, 20, 24, 32, 4, 12, true, false);
+        copyRect(image, 4, 20, 16, 32, 4, 12, true, false);
+        copyRect(image, 8, 20, 8, 32, 4, 12, true, false);
+        copyRect(image, 12, 20, 16, 32, 4, 12, true, false);
+        copyRect(image, 44, 16, -8, 32, 4, 4, true, false);
+        copyRect(image, 48, 16, -8, 32, 4, 4, true, false);
+        copyRect(image, 40, 20, 0, 32, 4, 12, true, false);
+        copyRect(image, 44, 20, -8, 32, 4, 12, true, false);
+        copyRect(image, 48, 20, -16, 32, 4, 12, true, false);
+        copyRect(image, 52, 20, -8, 32, 4, 12, true, false);
         return image;
+    }
+
+    /** NativeImage#copyRect of later versions: (x, y, w, h) copied to (x + dx, y + dy), mirrored as asked. */
+    private static void copyRect(BufferedImage image, int x, int y, int dx, int dy, int w, int h, boolean mirrorX, boolean mirrorY) {
+        for (int i = 0; i < h; i++) {
+            for (int k = 0; k < w; k++) {
+                int sx = mirrorX ? w - 1 - k : k;
+                int sy = mirrorY ? h - 1 - i : i;
+                image.setRGB(x + dx + k, y + dy + i, image.getRGB(x + sx, y + sy));
+            }
+        }
     }
 
     /** Default skins (Steve, Alex...) and resource pack skins are plain resources. */
     private static SkinInfo readResource(ResourceLocation location) {
-        Optional<Resource> resource = Minecraft.getInstance().getResourceManager().getResource(location);
-        if (resource.isEmpty()) {
-            return null;
-        }
-        try (InputStream stream = resource.get().open(); NativeImage image = NativeImage.read(stream)) {
+        try (IResource resource = Minecraft.getMinecraft().getResourceManager().getResource(location);
+             InputStream stream = resource.getInputStream()) {
+            BufferedImage image = TextureUtil.readBufferedImage(stream);
             return new SkinInfo(FaceFeatures.read(image), image);
         } catch (IOException e) {
-            AnimatedPlayer.LOGGER.warn("Cannot read skin {}", location, e);
+            // Missing (a resource pack removed it) or unreadable.
             return null;
         }
+    }
+
+    /** A skin made in memory (dynamic texture): its info, given with the image. */
+    public static void register(ResourceLocation location, BufferedImage image) {
+        CACHE.put(location, new SkinInfo(FaceFeatures.read(image), image));
     }
 
     public static void clearCache() {
         CACHE.clear();
     }
 
-    /** Implemented on HttpTexture by MixinHttpTexture. */
-    public interface SkinInfoHolder {
-        SkinInfo animatedplayer$getSkinInfo();
-
-        /** Where the downloaded skin is cached, or null. */
-        File animatedplayer$getCacheFile();
-    }
 
     /**
      * The mod's face convention. Only pixels actually painted count: the game makes the whole head area of
      * downloaded skins opaque, which turned erased (transparent but coloured) pixels into "eyes" before.
      * Must be read on the image as downloaded, before that processing.
      */
-    public record FaceFeatures(boolean eyes1, boolean eyes2, boolean eyes3, boolean eyebrows, boolean mouth, long[] painted) {
+    public static final class FaceFeatures {
+        private final boolean eyes1;
+        private final boolean eyes2;
+        private final boolean eyes3;
+        private final boolean eyebrows;
+        private final boolean mouth;
+        private final long[] painted;
+
+        public FaceFeatures(boolean eyes1, boolean eyes2, boolean eyes3, boolean eyebrows, boolean mouth, long[] painted) {
+            this.eyes1 = eyes1;
+            this.eyes2 = eyes2;
+            this.eyes3 = eyes3;
+            this.eyebrows = eyebrows;
+            this.mouth = mouth;
+            this.painted = painted;
+        }
+
+        public boolean eyes1() {
+            return this.eyes1;
+        }
+
+        public boolean eyes2() {
+            return this.eyes2;
+        }
+
+        public boolean eyes3() {
+            return this.eyes3;
+        }
+
+        public boolean eyebrows() {
+            return this.eyebrows;
+        }
+
+        public boolean mouth() {
+            return this.mouth;
+        }
+
+        public long[] painted() {
+            return this.painted;
+        }
+
         public static final FaceFeatures NONE = new FaceFeatures(false, false, false, false, false, new long[64]);
 
-        public static FaceFeatures read(NativeImage img) {
+        public static FaceFeatures read(BufferedImage img) {
             if (img.getWidth() < 64 || img.getHeight() < 32) {
                 return NONE;
             }
             long[] painted = new long[64];
             for (int y = 0; y < Math.min(64, img.getHeight()); y++) {
                 for (int x = 0; x < 64; x++) {
-                    if ((img.getPixelRGBA(x, y) >>> 24) != 0) {
+                    if ((img.getRGB(x, y) >>> 24) != 0) {
                         painted[y] |= 1L << x;
                     }
                 }
@@ -204,28 +245,28 @@ public final class SkinInfo implements ModelBox.SkinPixels {
             return rgb != 0 && rgb != 0xFFFFFF;
         }
 
-        private static boolean eyes(NativeImage img, int row) {
+        private static boolean eyes(BufferedImage img, int row) {
             for (int x = 0; x < 5; x++) {
-                if (isSuitableColor(img.getPixelRGBA(x + 27, row))) {
+                if (isSuitableColor(img.getRGB(x + 27, row))) {
                     return true;
                 }
             }
             return false;
         }
 
-        private static boolean eyebrows(NativeImage img) {
+        private static boolean eyebrows(BufferedImage img) {
             for (int x = 0; x < 3; x++) {
-                if (isSuitableColor(img.getPixelRGBA(x + 24, 0))) {
+                if (isSuitableColor(img.getRGB(x + 24, 0))) {
                     return true;
                 }
             }
             return false;
         }
 
-        private static boolean mouth(NativeImage img) {
+        private static boolean mouth(BufferedImage img) {
             for (int y = 0; y < 3; y++) {
                 for (int x = 0; x < 2; x++) {
-                    if (isSuitableColor(img.getPixelRGBA(x + 24, y + 1))) {
+                    if (isSuitableColor(img.getRGB(x + 24, y + 1))) {
                         return true;
                     }
                 }

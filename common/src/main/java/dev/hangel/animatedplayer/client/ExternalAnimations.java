@@ -3,7 +3,7 @@ package dev.hangel.animatedplayer.client;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
-import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.entity.AbstractClientPlayer;
 import dev.hangel.animatedplayer.AnimatedPlayer;
 
 /**

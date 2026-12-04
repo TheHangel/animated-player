@@ -1,18 +1,18 @@
 package dev.hangel.animatedplayer.client.model;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.hangel.animatedplayer.compat.PoseStack;
+import dev.hangel.animatedplayer.compat.VertexConsumer;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.ResourceManager;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
-import org.joml.Vector4f;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.client.resources.IResourceManager;
+import dev.hangel.animatedplayer.compat.Matrix4f;
+import dev.hangel.animatedplayer.compat.Vector3f;
+import dev.hangel.animatedplayer.compat.Vector4f;
 
 /**
  * Small replacement for Forge 1.7.10's WavefrontObject / IModelCustom#renderAll().
@@ -27,11 +27,11 @@ public class WavefrontObject {
     private WavefrontObject() {
     }
 
-    public static WavefrontObject load(ResourceManager manager, ResourceLocation location) {
+    public static WavefrontObject load(IResourceManager manager, ResourceLocation location) {
         WavefrontObject obj = new WavefrontObject();
         List<float[]> vertices = new ArrayList<>();
         List<float[]> texCoords = new ArrayList<>();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(manager.open(location), StandardCharsets.UTF_8))) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(manager.getResource(location).getInputStream(), StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 line = line.trim();
@@ -97,7 +97,7 @@ public class WavefrontObject {
         Vector4f p = new Vector4f();
         Vector3f n = new Vector3f();
         for (Face face : this.faces) {
-            pose.transformNormal(face.normal.x(), face.normal.y(), face.normal.z(), n);
+            Vertices.normal(pose, face.normal.x(), face.normal.y(), face.normal.z(), n);
             int count = face.positions.length;
             if (count == 4) {
                 for (int id = 0; id < 4; id++) {
@@ -117,8 +117,8 @@ public class WavefrontObject {
 
     private void vertex(Face face, int id, Matrix4f matrix, Vector4f p, Vector3f n, VertexConsumer consumer, int light, int overlay, int color) {
         float[] v = face.positions[id];
-        matrix.transform(v[0], v[1], v[2], 1.0F, p);
-        consumer.addVertex(p.x(), p.y(), p.z(), color, face.u[id], face.v[id], overlay, light, n.x(), n.y(), n.z());
+        Vertices.transform(matrix, v[0], v[1], v[2], 1.0F, p);
+        Vertices.put(consumer, p.x(), p.y(), p.z(), color, face.u[id], face.v[id], overlay, light, n.x(), n.y(), n.z());
     }
 
     private static final class Face {
@@ -131,12 +131,9 @@ public class WavefrontObject {
         Face(float[][] positions, float[][] uv) {
             this.positions = positions;
             this.uv = uv;
-            Vector3f a = new Vector3f(positions[1][0] - positions[0][0], positions[1][1] - positions[0][1], positions[1][2] - positions[0][2]);
-            Vector3f b = new Vector3f(positions[2][0] - positions[0][0], positions[2][1] - positions[0][1], positions[2][2] - positions[0][2]);
-            this.normal = a.cross(b);
-            if (this.normal.lengthSquared() > 0.0F) {
-                this.normal.normalize();
-            }
+            float[] n0 = Vertices.faceNormal(positions[1][0] - positions[0][0], positions[1][1] - positions[0][1], positions[1][2] - positions[0][2],
+                    positions[2][0] - positions[0][0], positions[2][1] - positions[0][1], positions[2][2] - positions[0][2]);
+            this.normal = new Vector3f(n0[0], n0[1], n0[2]);
             int n = positions.length;
             float avgU = 0.0F;
             float avgV = 0.0F;

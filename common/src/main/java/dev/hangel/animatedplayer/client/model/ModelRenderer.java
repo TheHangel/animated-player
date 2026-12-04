@@ -1,10 +1,10 @@
 package dev.hangel.animatedplayer.client.model;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.hangel.animatedplayer.compat.PoseStack;
+import dev.hangel.animatedplayer.compat.VertexConsumer;
 import java.util.ArrayList;
 import java.util.List;
-import org.joml.Quaternionf;
+import dev.hangel.animatedplayer.compat.Vector3f;
 
 /**
  * Port of the 1.7.10 ModelRenderer on top of PoseStack/VertexConsumer.
@@ -131,7 +131,10 @@ public class ModelRenderer {
         }
         if (this.rotateAngleX != 0.0F || this.rotateAngleY != 0.0F || this.rotateAngleZ != 0.0F) {
             // glRotate Z, then Y, then X — same as the original.
-            poseStack.mulPose(new Quaternionf().rotationZYX(this.rotateAngleZ, this.rotateAngleY, this.rotateAngleX));
+            // Same order as vanilla ModelPart: Z, then Y, then X.
+            poseStack.mulPose(Vector3f.ZP.rotation(this.rotateAngleZ));
+            poseStack.mulPose(Vector3f.YP.rotation(this.rotateAngleY));
+            poseStack.mulPose(Vector3f.XP.rotation(this.rotateAngleX));
         }
     }
 }

@@ -1,0 +1,109 @@
+plugins {
+    id 'java'
+    id 'com.gtnewhorizons.retrofuturagradle'
+}
+
+group = mod_group_id
+version = "${minecraft_version}-${mod_version}"
+base.archivesName = "${mod_id}-forge"
+
+// Minecraft 1.12.2 runs on Java 8: the jar is Java 8 bytecode. Jabel lets the sources keep the newer syntax
+// (switch expressions, pattern matching for instanceof, var); the Java 8 API only.
+// Azul has Java 8 for macOS arm64, matching the LWJGL 2 natives RetroFuturaGradle provides there.
+java.toolchain {
+    languageVersion = JavaLanguageVersion.of(8)
+    vendor = JvmVendorSpec.AZUL
+}
+
+// Common code and resources are part of this jar.
+sourceSets {
+    main {
+        java.srcDir rootProject.file('common/src/main/java')
+        resources.srcDir rootProject.file('common/src/main/resources')
+    }
+    // Dev runs only: a silent macOS narrator (see NarratorOSX), first on the run classpath.
+    devstub {
+        compileClasspath += main.compileClasspath.filter { !it.name.contains('jabel') }
+    }
+    // Dev-only test driver (runDebugClient, automatic screenshots); never shipped in the jar.
+    debug {
+        java.srcDir rootProject.file('common/src/debug/java')
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
+}
+
+minecraft {
+    mcVersion = minecraft_version
+    mcpMappingChannel = mcp_mapping_channel
+    mcpMappingVersion = mcp_mapping_version
+    username = 'Developer'
+}
+
+dependencies {
+    annotationProcessor 'com.github.bsideup.jabel:jabel-javac-plugin:1.0.0'
+    annotationProcessor 'net.java.dev.jna:jna-platform:5.13.0'
+    compileOnly('com.github.bsideup.jabel:jabel-javac-plugin:1.0.0') { transitive = false }
+    debugAnnotationProcessor 'com.github.bsideup.jabel:jabel-javac-plugin:1.0.0'
+    debugAnnotationProcessor 'net.java.dev.jna:jna-platform:5.13.0'
+    patchedMinecraft 'me.eigenraven.java8unsupported:java-8-unsupported-shim:1.0.0'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    if (it.name in ['compileMcLauncherJava', 'compilePatchedMcJava', 'compileDevstubJava']) {
+        return
+    }
+    sourceCompatibility = 17
+    options.release = 8
+    javaCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(17) }
+}
+
+// The license text ships in the jar.
+tasks.withType(Jar).configureEach {
+    from(rootProject.file('LICENSE')) {
+        rename { "LICENSE_${mod_id}" }
+    }
+}
+
+processResources {
+    inputs.properties rootProject.modProperties
+    filesMatching('mcmod.info') {
+        expand rootProject.modProperties
+    }
+}
+
+// ./gradlew :forge:runDebugClient -Pscenario=skins : the client with the debug harness.
+tasks.register('runDebugClient') {
+    group = 'animatedplayer'
+    dependsOn 'runClient'
+}
+tasks.named('runClient', JavaExec) {
+    dependsOn 'devstubClasses'
+    doFirst {
+        classpath = files(sourceSets.devstub.output) + classpath
+    }
+    if (gradle.startParameter.taskNames.any { it.contains('runDebugClient') }) {
+        classpath(sourceSets.debug.output)
+        systemProperty 'animatedplayer.debug', 'true'
+        systemProperty 'animatedplayer.debug.scenario', (project.findProperty('scenario') ?: 'full').toString()
+        systemProperty 'animatedplayer.debug.setup', (project.findProperty('setup') ?: '').toString()
+        systemProperty 'animatedplayer.debug.skinFile', (project.findProperty('skinFile') ?: '').toString()
+    }
+}
+
+
+// In dev runs, the mod's resource pack is its classes folder (translations are read from it only): the compile
+// step also copies the resources there (the jar is not affected).
+tasks.named('compileJava') {
+    dependsOn 'processResources'
+    def resources = sourceSets.main.output.resourcesDir
+    def classes = destinationDirectory
+    doLast {
+        project.copy {
+            from resources
+            into classes
+        }
+    }
+}
+tasks.withType(Jar).configureEach { duplicatesStrategy = DuplicatesStrategy.EXCLUDE }

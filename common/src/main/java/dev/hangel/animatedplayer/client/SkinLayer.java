@@ -1,7 +1,7 @@
 package dev.hangel.animatedplayer.client;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.hangel.animatedplayer.compat.PoseStack;
+import dev.hangel.animatedplayer.compat.VertexConsumer;
 import dev.hangel.animatedplayer.client.model.ModelBase;
 import dev.hangel.animatedplayer.client.model.ModelBox;
 import dev.hangel.animatedplayer.client.model.ModelRenderer;

@@ -1,19 +1,23 @@
 package dev.hangel.animatedplayer.client;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.client.renderer.entity.player.PlayerRenderer;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.tags.ItemTags;
-import net.minecraft.world.item.ItemStack;
+import java.io.IOException;
+import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.resources.IReloadableResourceManager;
+import net.minecraft.client.resources.IResource;
+import net.minecraft.client.resources.IResourceManagerReloadListener;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemSword;
+import net.minecraft.client.entity.AbstractClientPlayer;
+import net.minecraft.client.renderer.entity.RenderManager;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.client.resources.IResourceManager;
+import net.minecraft.item.ItemStack;
 import java.util.HashMap;
 import java.util.Map;
 import dev.hangel.animatedplayer.AnimatedPlayer;
 import dev.hangel.animatedplayer.config.ModSettings;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.entity.Entity;
 import dev.hangel.animatedplayer.client.model.WavefrontObject;
 
 public class ClientProxy {
@@ -38,27 +42,30 @@ public class ClientProxy {
     /** One skin pixel in mesh units (meshes are drawn scaled by 0.76). */
     private static final float MESH_PIXEL = 1.0F / 16.0F / 0.76F;
 
-    private static WavefrontObject load(ResourceManager manager, String path) {
-        return WavefrontObject.load(manager, ResourceLocation.fromNamespaceAndPath(AnimatedPlayer.MODID, path));
+    private static WavefrontObject load(IResourceManager manager, String path) {
+        return WavefrontObject.load(manager, new ResourceLocation(AnimatedPlayer.MODID, path));
     }
 
     /**
-     * Called (by MixinPlayerRenderer) each time vanilla builds its wide or slim player renderer, i.e. on every
-     * resource reload: swaps in the mod's model and replaces the vanilla layers it reimplements.
+     * Called once (Forge post-init): swaps the vanilla player renderers (wide and slim) for the mod's, which keep
+     * the layers other mods added, and reloads the meshes with the resources.
      */
-    public static void install(PlayerRenderer renderer, EntityRendererProvider.Context context, boolean slim) {
-        if (!slim) {
-            ResourceManager manager = context.getResourceManager();
-            forearm1 = load(manager, "models/forearm/steve_right_forearm.obj");
-            forearm2 = load(manager, "models/forearm/steve_left_forearm.obj");
-            foot1 = load(manager, "models/legs/steve_right_leg.obj");
-            foot2 = load(manager, "models/legs/steve_left_leg.obj");
-            WavefrontObject chest = load(manager, "models/body/steve_body.obj");
-            derivePlayerMeshes(chest);
-            SkinInfo.clearCache();
-            ANIMATED_DEFAULTS.clear();
-        }
-        PlayerLayers.install(renderer, context, slim);
+    public static void install() {
+        IReloadableResourceManager resources = (IReloadableResourceManager) Minecraft.getMinecraft().getResourceManager();
+        resources.registerReloadListener((IResourceManagerReloadListener) ClientProxy::loadMeshes);
+        loadMeshes(resources);
+        PlayerLayers.install(Minecraft.getMinecraft().getRenderManager());
+    }
+
+    private static void loadMeshes(IResourceManager manager) {
+        forearm1 = load(manager, "models/forearm/steve_right_forearm.obj");
+        forearm2 = load(manager, "models/forearm/steve_left_forearm.obj");
+        foot1 = load(manager, "models/legs/steve_right_leg.obj");
+        foot2 = load(manager, "models/legs/steve_left_leg.obj");
+        WavefrontObject chest = load(manager, "models/body/steve_body.obj");
+        derivePlayerMeshes(chest);
+        SkinInfo.clearCache();
+        ANIMATED_DEFAULTS.clear();
     }
 
     /**
@@ -69,15 +76,15 @@ public class ClientProxy {
         if (!ModSettings.ENABLED.on() || ExternalAnimations.isActive(player)) {
             return true;
         }
-        Minecraft minecraft = Minecraft.getInstance();
+        Minecraft minecraft = Minecraft.getMinecraft();
         boolean self = player == minecraft.player;
         ModSettings.ApplyTo applyTo = ModSettings.APPLY_TO.get();
         if (applyTo == ModSettings.ApplyTo.SELF && !self || applyTo == ModSettings.ApplyTo.OTHERS && self) {
             return true;
         }
         int distance = ModSettings.ANIMATION_DISTANCE.get();
-        Entity camera = minecraft.getCameraEntity();
-        return distance > 0 && !self && camera != null && player.distanceToSqr(camera) > (double) distance * distance;
+        Entity camera = minecraft.getRenderViewEntity();
+        return distance > 0 && !self && camera != null && player.getDistanceSq(camera) > (double) distance * distance;
     }
 
     /**
@@ -86,7 +93,7 @@ public class ClientProxy {
      * tools/make_default_skins.py). Any other skin is drawn as is.
      */
     public static ResourceLocation skinOverride(AbstractClientPlayer player) {
-        return useVanilla(player) ? null : animatedDefaultSkin(player.getSkin().texture());
+        return useVanilla(player) ? null : animatedDefaultSkin(PlayerSkin.of(player).texture());
     }
 
     private static final String DEFAULT_SKINS = "textures/entity/player/";
@@ -99,9 +106,13 @@ public class ClientProxy {
             return null;
         }
         ResourceLocation copy = ANIMATED_DEFAULTS.computeIfAbsent(skin, s -> {
-            ResourceLocation location = ResourceLocation.fromNamespaceAndPath(AnimatedPlayer.MODID,
+            ResourceLocation location = new ResourceLocation(AnimatedPlayer.MODID,
                     "textures/skins/" + s.getPath().substring(DEFAULT_SKINS.length()));
-            return Minecraft.getInstance().getResourceManager().getResource(location).isPresent() ? location : s;
+            try (IResource resource = Minecraft.getMinecraft().getResourceManager().getResource(location)) {
+                return location;
+            } catch (IOException e) {
+                return s;
+            }
         });
         return copy.equals(skin) ? null : copy;
     }
@@ -197,40 +208,44 @@ public class ClientProxy {
     }
 
     public static void onClientTick() {
-        ClientLevel world = Minecraft.getInstance().level;
+        WorldClient world = Minecraft.getMinecraft().world;
         if (world == null) {
             return;
         }
         AnimatedPlayer.clientTick++;
 
-        for (AbstractClientPlayer player : world.players()) {
+        for (EntityPlayer entity : world.playerEntities) {
+            if (!(entity instanceof AbstractClientPlayer)) {
+                continue;
+            }
+            AbstractClientPlayer player = (AbstractClientPlayer) entity;
             PlayerData data = PlayerData.getPlayerData(player);
-            ItemStack currentItem = player.getMainHandItem();
-            ItemStack usedItem = player.isUsingItem() ? player.getUseItem() : currentItem;
-            if (player.tickCount > 0) {
+            ItemStack currentItem = player.getHeldItemMainhand();
+            ItemStack usedItem = player.isHandActive() ? player.getActiveItemStack() : currentItem;
+            if (player.ticksExisted > 0) {
                 data.initTextureInfo(player);
             }
 
             // 1.7.10 nudged remote players down/up to compute onGround client-side; modern servers sync it.
 
-            double dX = player.getX() - player.xo;
-            double dZ = player.getZ() - player.zo;
-            double dY = player.getY() - player.yo;
+            double dX = player.posX - player.prevPosX;
+            double dZ = player.posZ - player.prevPosZ;
+            double dY = player.posY - player.prevPosY;
             double motion = dX * dX + dZ * dZ;
             float yaw = -((float) Math.atan2(dX, dZ)) * 180.0F / (float) Math.PI;
 
-            while (yaw <= player.getYRot() - 180.0F) {
+            while (yaw <= player.rotationYaw - 180.0F) {
                 yaw += 360.0F;
             }
-            while (yaw > player.getYRot() + 180.0F) {
+            while (yaw > player.rotationYaw + 180.0F) {
                 yaw -= 360.0F;
             }
 
-            float tempYaw = player.getYRot() - yaw;
+            float tempYaw = player.rotationYaw - yaw;
             data.moveBackwards = motion > 1.0E-4 && Math.abs(tempYaw) > 100.0F;
             data.moveBackwards2 = motion > 1.0E-4 && Math.abs(tempYaw) > 100.0F || motion < 1.0E-4 && data.moveBackwards2;
 
-            data.holdingSword = ModSettings.SWORD_ANIMATION.on() && !currentItem.isEmpty() && currentItem.is(ItemTags.SWORDS);
+            data.holdingSword = ModSettings.SWORD_ANIMATION.on() && !currentItem.isEmpty() && currentItem.getItem() instanceof ItemSword;
 
             data.prevExhaustionTick = data.exhaustionTick;
             if (data.updateExhaustion(player)) {
@@ -247,14 +262,14 @@ public class ClientProxy {
             }
 
             data.prevSprintTick = data.sprintTick;
-            if (player.isSprinting() && !player.getAbilities().flying) {
+            if (player.isSprinting() && !player.capabilities.isFlying) {
                 data.sprintTick = Math.min(8, data.sprintTick + 1);
             } else {
                 data.sprintTick = Math.max(0, data.sprintTick - 1);
             }
 
             data.prevSneakTick = data.sneakTick;
-            if (player.isShiftKeyDown()) {
+            if (player.isSneaking()) {
                 data.sneakTick = Math.min(6, data.sneakTick + 1);
             } else {
                 data.sneakTick = Math.max(0, data.sneakTick - 1);
@@ -272,14 +287,15 @@ public class ClientProxy {
             }
 
             data.prevCrawlTick = data.crawlTick;
-            data.crawlTick = player.isVisuallyCrawling() ? Math.min(6, data.crawlTick + 1) : Math.max(0, data.crawlTick - 1);
+            // No crawling in 1.12.
+            data.crawlTick = Math.max(0, data.crawlTick - 1);
             data.prevSwimTick = data.swimTick;
             data.prevSwimSwing = data.swimSwing;
-            data.swimSwing += Math.min(player.walkAnimation.speed(), 0.4F);
+            data.swimSwing += Math.min(player.limbSwingAmount, 0.4F);
             data.prevPitch = data.pitch;
             float pitch = (float) Math.atan2(-dY, Math.sqrt(dX * dX + dZ * dZ));
             data.pitch = data.pitch + (pitch - data.pitch) * 0.1F;
-            if (player.isInWater() && !player.onGround()) {
+            if (player.isInWater() && !player.onGround) {
                 data.swimTick = Math.min(16, data.swimTick + 1);
             } else if (data.swimTick > 12) {
                 data.swimTick = Math.max(0, data.swimTick - 1);
@@ -292,9 +308,9 @@ public class ClientProxy {
 
             data.prevClimbingTick = data.climbingTick;
             data.prevClimbingOffset = data.climbingOffset;
-            if (player.onClimbable()) {
+            if (player.isOnLadder()) {
                 data.climbingTick = Math.min(8, data.climbingTick + 1);
-                data.climbingOffset = (float) (data.climbingOffset + (player.getY() - player.yo) / 0.2);
+                data.climbingOffset = (float) (data.climbingOffset + (player.posY - player.prevPosY) / 0.2);
             } else {
                 data.climbingTick = Math.max(0, data.climbingTick - 1);
             }
@@ -320,14 +336,14 @@ public class ClientProxy {
             data.posTick = data.prevPosTick + (pos - data.prevPosTick) * 0.3F;
             // Elytra gliding; creative flight too with the SupermanFly option (as in 1.7.10), else the hovering pose.
             boolean superman = ModSettings.SUPERMAN_FLY.on();
-            if (player.isFallFlying() || superman && player.getAbilities().flying) {
+            if (player.isElytraFlying() || superman && player.capabilities.isFlying) {
                 data.flyingTick = Math.min(5, data.flyingTick + 1);
             } else {
                 data.flyingTick = Math.max(0, data.flyingTick - 1);
             }
 
             data.prevHoverTick = data.hoverTick;
-            if (player.getAbilities().flying && !superman) {
+            if (player.capabilities.isFlying && !superman) {
                 data.hoverTick = Math.min(5, data.hoverTick + 1);
             } else {
                 data.hoverTick = Math.max(0, data.hoverTick - 1);

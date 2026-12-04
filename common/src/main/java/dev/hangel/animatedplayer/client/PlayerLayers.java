@@ -1,178 +1,227 @@
 package dev.hangel.animatedplayer.client;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
-import java.util.EnumSet;
+import dev.hangel.animatedplayer.compat.Mth;
+import dev.hangel.animatedplayer.compat.PoseStack;
+import dev.hangel.animatedplayer.compat.VertexConsumer;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import net.minecraft.client.model.ElytraModel;
-import net.minecraft.client.model.ParrotModel;
-import net.minecraft.client.model.PlayerModel;
-import net.minecraft.client.model.geom.ModelLayers;
-import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.Sheets;
-import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.client.renderer.entity.ItemRenderer;
-import net.minecraft.client.renderer.entity.LivingEntityRenderer;
-import net.minecraft.client.renderer.entity.ParrotRenderer;
-import net.minecraft.client.renderer.entity.layers.ArrowLayer;
-import net.minecraft.client.renderer.entity.layers.CapeLayer;
-import net.minecraft.client.renderer.entity.layers.Deadmau5EarsLayer;
-import net.minecraft.client.renderer.entity.layers.ElytraLayer;
-import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
-import net.minecraft.client.renderer.entity.layers.ParrotOnShoulderLayer;
-import net.minecraft.client.renderer.entity.layers.RenderLayer;
-import net.minecraft.client.renderer.entity.player.PlayerRenderer;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.renderer.texture.TextureAtlas;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.PlayerSkin;
-import net.minecraft.core.Holder;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.animal.Parrot;
-import net.minecraft.world.entity.player.PlayerModelPart;
-import net.minecraft.world.entity.projectile.Arrow;
-import net.minecraft.world.item.ArmorItem;
-import net.minecraft.world.item.ArmorMaterial;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.armortrim.ArmorTrim;
-import net.minecraft.world.level.Level;
-import dev.hangel.animatedplayer.mixin.LivingEntityRendererAccessor;
+import java.util.Map;
+import java.util.Random;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.entity.AbstractClientPlayer;
+import net.minecraft.client.model.ModelParrot;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.RenderHelper;
+import net.minecraft.client.renderer.block.model.ItemCameraTransforms;
+import net.minecraft.client.renderer.entity.RenderManager;
+import net.minecraft.client.renderer.entity.RenderParrot;
+import net.minecraft.client.renderer.entity.RenderPlayer;
+import net.minecraft.client.renderer.entity.layers.LayerArmorBase;
+import net.minecraft.client.renderer.entity.layers.LayerArrow;
+import net.minecraft.client.renderer.entity.layers.LayerBipedArmor;
+import net.minecraft.client.renderer.entity.layers.LayerCape;
+import net.minecraft.client.renderer.entity.layers.LayerCustomHead;
+import net.minecraft.client.renderer.entity.layers.LayerDeadmau5Head;
+import net.minecraft.client.renderer.entity.layers.LayerElytra;
+import net.minecraft.client.renderer.entity.layers.LayerEntityOnShoulder;
+import net.minecraft.client.renderer.entity.layers.LayerHeldItem;
+import net.minecraft.client.renderer.entity.layers.LayerRenderer;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EnumPlayerModelParts;
+import net.minecraft.entity.projectile.EntityTippedArrow;
+import net.minecraft.init.Items;
+import net.minecraft.inventory.EntityEquipmentSlot;
+import net.minecraft.item.ItemArmor;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.EnumHandSide;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.Vec3d;
+import net.minecraftforge.fml.common.ObfuscationReflectionHelper;
 
 /**
- * Puts the mod into a vanilla PlayerRenderer: the model is swapped and the vanilla layers that the mod draws its own
- * way (armor on every joint, stuck arrows, deadmau5 ears, cape, elytra, shoulder parrots) are replaced in place.
- * Everything else is left alone: vanilla held items, head items, spin attack and bee stingers, and every layer
- * added by other mods, which find the vanilla parts posed on the animated body.
+ * Puts the mod into the player renderers: the vanilla ones are replaced by {@link Renderer}, which uses the mod's
+ * model and draws the layers the mod reimplements (armor on every joint, held items on the forearms, stuck arrows,
+ * deadmau5 ears, cape, elytra, shoulder parrots) its own way. Layers added by other mods are kept.
  */
 public final class PlayerLayers {
-    private static final ResourceLocation ELYTRA_TEXTURE = ResourceLocation.withDefaultNamespace("textures/entity/elytra.png");
-    private static final EquipmentSlot[] ARMOR_SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
-
-    /** Armor pieces left to the mod by the vanilla layer, while {@link #collectingArmor} (render thread only). */
-    private static final Set<EquipmentSlot> VANILLA_ARMOR_PIECES = EnumSet.noneOf(EquipmentSlot.class);
-    private static boolean collectingArmor;
+    private static final EntityEquipmentSlot[] ARMOR_SLOTS = {EntityEquipmentSlot.HEAD, EntityEquipmentSlot.CHEST, EntityEquipmentSlot.LEGS, EntityEquipmentSlot.FEET};
 
     private PlayerLayers() {
     }
 
-    /** Called by MixinHumanoidArmorLayer for a plain piece vanilla is about to draw; true to skip it. */
-    public static boolean takeVanillaArmorPiece(EquipmentSlot slot) {
-        if (!collectingArmor) {
-            return false;
-        }
-        VANILLA_ARMOR_PIECES.add(slot);
-        return true;
+    /** Swaps the renderers of the render manager (wide and slim) for the mod's. */
+    public static void install(RenderManager manager) {
+        Map<String, RenderPlayer> skinMap = ObfuscationReflectionHelper.getPrivateValue(RenderManager.class, manager, "field_178636_l");
+        Renderer wide = new Renderer(manager, false, skinMap.get("default"));
+        Renderer slim = new Renderer(manager, true, skinMap.get("slim"));
+        skinMap.put("default", wide);
+        skinMap.put("slim", slim);
+        ObfuscationReflectionHelper.setPrivateValue(RenderManager.class, manager, wide, "field_178637_m");
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    public static void install(PlayerRenderer renderer, EntityRendererProvider.Context context, boolean slim) {
-        ModelPlayer model = new ModelPlayer(context.bakeLayer(slim ? ModelLayers.PLAYER_SLIM : ModelLayers.PLAYER), slim, 0.0F, false);
-        LivingEntityRendererAccessor access = (LivingEntityRendererAccessor) renderer;
-        access.animatedplayer$setModel(model);
-        List<RenderLayer> layers = (List) access.animatedplayer$getLayers();
-        ArmorModels armor = new ArmorModels(context);
-        for (int i = 0; i < layers.size(); i++) {
-            // Exact classes only: subclasses come from other mods and stay.
-            Class<?> type = layers.get(i).getClass();
-            RenderLayer replacement = null;
-            if (type == HumanoidArmorLayer.class) {
-                replacement = new AnimatedArmorLayer(renderer, armor, context);
-            } else if (type == ArrowLayer.class) {
-                replacement = new StuckArrowsLayer(renderer, context.getEntityRenderDispatcher());
-            } else if (type == Deadmau5EarsLayer.class) {
-                replacement = new EarsLayer(renderer);
-            } else if (type == CapeLayer.class) {
-                replacement = new CloakLayer(renderer);
-            } else if (type == ElytraLayer.class) {
-                replacement = new WingsLayer(renderer, context);
-            } else if (type == ParrotOnShoulderLayer.class) {
-                replacement = new ShoulderParrotLayer(renderer, context);
-            }
-            if (replacement != null) {
-                ((AnimatedLayer) replacement).original = layers.get(i);
-                layers.set(i, replacement);
+    /** The vanilla player renderer with the mod's model and layers. */
+    public static final class Renderer extends RenderPlayer {
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        Renderer(RenderManager manager, boolean slim, RenderPlayer original) {
+            super(manager, slim);
+            this.mainModel = new ModelPlayer(slim, 0.0F, false);
+            List<LayerRenderer> layers = new ArrayList<>(original != null
+                    ? ObfuscationReflectionHelper.<List, net.minecraft.client.renderer.entity.RenderLivingBase>getPrivateValue(
+                            net.minecraft.client.renderer.entity.RenderLivingBase.class, original, "field_177097_h")
+                    : (List) this.layerRenderers);
+            this.layerRenderers.clear();
+            for (LayerRenderer layer : layers) {
+                // Exact classes only: subclasses come from other mods and stay.
+                Class<?> type = layer.getClass();
+                LayerRenderer replacement = layer;
+                if (type == LayerBipedArmor.class) {
+                    replacement = new AnimatedArmorLayer(this, new LayerBipedArmor(this));
+                } else if (type == LayerHeldItem.class) {
+                    replacement = new AnimatedHeldItemLayer(this);
+                } else if (type == LayerArrow.class) {
+                    replacement = new StuckArrowsLayer(this, new LayerArrow(this));
+                } else if (type == LayerDeadmau5Head.class) {
+                    replacement = new EarsLayer(this, new LayerDeadmau5Head(this));
+                } else if (type == LayerCape.class) {
+                    replacement = new CloakLayer(this, new LayerCape(this));
+                } else if (type == LayerElytra.class) {
+                    replacement = new WingsLayer(this, new LayerElytra(this));
+                } else if (type == LayerEntityOnShoulder.class) {
+                    replacement = new ShoulderParrotLayer(this, new LayerEntityOnShoulder(manager));
+                } else if (type == LayerCustomHead.class) {
+                    // Head items follow the model's head part: the new model's.
+                    replacement = new LayerCustomHead(this.getMainModel().bipedHead);
+                }
+                this.layerRenderers.add(replacement);
             }
         }
-    }
 
-    private abstract static class AnimatedLayer extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
-        /** The vanilla layer this one replaces, used while another mod animates the vanilla model. */
-        RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> original;
-
-        AnimatedLayer(PlayerRenderer renderer) {
-            super(renderer);
+        ModelPlayer model() {
+            return (ModelPlayer) this.getMainModel();
         }
 
         @Override
-        public final void render(PoseStack poseStack, MultiBufferSource buffer, int light, AbstractClientPlayer player,
-                                 float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-            if (this.model().vanillaPose) {
-                this.original.render(poseStack, buffer, light, player, limbSwing, limbSwingAmount, partialTick, ageInTicks, netHeadYaw, headPitch);
-            } else {
-                this.renderAnimated(poseStack, buffer, light, player, limbSwing, limbSwingAmount, partialTick, ageInTicks, netHeadYaw, headPitch);
+        public void doRender(AbstractClientPlayer entity, double x, double y, double z, float entityYaw, float partialTicks) {
+            // The sneaking pose is animated: no lowering of the whole body.
+            if (entity.isSneaking() && !ClientProxy.useVanilla(entity)) {
+                y += 0.125D;
+            }
+            super.doRender(entity, x, y, z, entityYaw, partialTicks);
+        }
+
+        /** The elytra gliding pose is animated: the whole-body rotation vanilla adds for it is taken back. */
+        @Override
+        protected void applyRotations(AbstractClientPlayer entity, float ageInTicks, float rotationYaw, float partialTicks) {
+            super.applyRotations(entity, ageInTicks, rotationYaw, partialTicks);
+            if (!entity.isElytraFlying() || entity.isPlayerSleeping() || ClientProxy.useVanilla(entity)) {
+                return;
+            }
+            float f = entity.getTicksElytraFlying() + partialTicks;
+            float f1 = Mth.clamp(f * f / 100.0F, 0.0F, 1.0F);
+            Vec3d look = entity.getLook(partialTicks);
+            double d0 = entity.motionX * entity.motionX + entity.motionZ * entity.motionZ;
+            double d1 = look.x * look.x + look.z * look.z;
+            if (d0 > 0.0D && d1 > 0.0D) {
+                double d2 = (entity.motionX * look.x + entity.motionZ * look.z) / (Math.sqrt(d0) * Math.sqrt(d1));
+                double d3 = entity.motionX * look.z - entity.motionZ * look.x;
+                GlStateManager.rotate(-(float) (Math.signum(d3) * Math.acos(d2)) * 180.0F / (float) Math.PI, 0.0F, 1.0F, 0.0F);
+            }
+            GlStateManager.rotate(-f1 * (-90.0F - entity.rotationPitch), 1.0F, 0.0F, 0.0F);
+        }
+
+        @Override
+        public ResourceLocation getEntityTexture(AbstractClientPlayer entity) {
+            ResourceLocation texture = ClientProxy.skinOverride(entity);
+            return texture != null ? texture : super.getEntityTexture(entity);
+        }
+
+        /** First-person arms stay vanilla: the model must not animate (nor move the vanilla arm) meanwhile. */
+        @Override
+        public void renderRightArm(AbstractClientPlayer player) {
+            ModelPlayer.renderingFirstPersonHand = true;
+            try {
+                super.renderRightArm(player);
+            } finally {
+                ModelPlayer.renderingFirstPersonHand = false;
             }
         }
 
-        abstract void renderAnimated(PoseStack poseStack, MultiBufferSource buffer, int light, AbstractClientPlayer player,
-                                     float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch);
+        @Override
+        public void renderLeftArm(AbstractClientPlayer player) {
+            ModelPlayer.renderingFirstPersonHand = true;
+            try {
+                super.renderLeftArm(player);
+            } finally {
+                ModelPlayer.renderingFirstPersonHand = false;
+            }
+        }
+    }
 
-        ModelPlayer model() {
-            return (ModelPlayer) this.getParentModel();
+    /** Moves the GL frame to the mod's chest, which pivots at the waist. */
+    private static void toChest(ModelPlayer model) {
+        PoseStack pose = new PoseStack();
+        model.pelvis.translateAndRotate(pose);
+        model.chest.translateAndRotate(pose);
+        pose.applyToGl();
+    }
+
+    private abstract static class AnimatedLayer implements LayerRenderer<AbstractClientPlayer> {
+        final Renderer renderer;
+        /** The vanilla layer this one replaces, used while the player is drawn the vanilla way. */
+        final LayerRenderer<? super AbstractClientPlayer> original;
+
+        @SuppressWarnings("unchecked")
+        AnimatedLayer(Renderer renderer, LayerRenderer<?> original) {
+            this.renderer = renderer;
+            this.original = (LayerRenderer<? super AbstractClientPlayer>) original;
         }
 
-        /** Moves to the mod's chest frame, which pivots at the waist. */
-        void toChest(PoseStack poseStack) {
-            this.model().pelvis.translateAndRotate(poseStack);
-            this.model().chest.translateAndRotate(poseStack);
+        @Override
+        public final void doRenderLayer(AbstractClientPlayer player, float limbSwing, float limbSwingAmount, float partialTicks,
+                                        float ageInTicks, float netHeadYaw, float headPitch, float scale) {
+            if (this.renderer.model().vanillaPose) {
+                this.original.doRenderLayer(player, limbSwing, limbSwingAmount, partialTicks, ageInTicks, netHeadYaw, headPitch, scale);
+            } else {
+                this.renderAnimated(player, limbSwing, limbSwingAmount, partialTicks, ageInTicks, netHeadYaw, headPitch, scale);
+            }
+        }
+
+        abstract void renderAnimated(AbstractClientPlayer player, float limbSwing, float limbSwingAmount, float partialTicks,
+                                     float ageInTicks, float netHeadYaw, float headPitch, float scale);
+
+        @Override
+        public boolean shouldCombineTextures() {
+            return this.original.shouldCombineTextures();
         }
     }
 
     /** Port of shouldRenderPass(): armor drawn with ModelPlayer instances so it follows every joint. */
     private static final class AnimatedArmorLayer extends AnimatedLayer {
-        private final ArmorModels armor;
-        private final TextureAtlas armorTrimAtlas;
+        private final ModelPlayer mainArmor = new ModelPlayer(false, 0.5F, true);
+        private final ModelPlayer chestArmor = new ModelPlayer(false, 1.0F, true);
+        private final ModelPlayer headArmor = new ModelPlayer(false, 0.5F, true);
 
-        AnimatedArmorLayer(PlayerRenderer renderer, ArmorModels armor, EntityRendererProvider.Context context) {
-            super(renderer);
-            this.armor = armor;
-            this.armorTrimAtlas = context.getModelManager().getAtlas(Sheets.ARMOR_TRIMS_SHEET);
+        AnimatedArmorLayer(Renderer renderer, LayerBipedArmor original) {
+            super(renderer, original);
+            this.headArmor.chest.cubeList.clear();
         }
 
         @Override
-        void renderAnimated(PoseStack poseStack, MultiBufferSource buffer, int light, AbstractClientPlayer player,
-                           float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-            ModelPlayer main = this.model();
-            // Run the vanilla layer first, for mods that draw their own armor from it; the plain pieces it would
-            // draw are recorded instead and drawn below on the animated body.
-            VANILLA_ARMOR_PIECES.clear();
-            collectingArmor = true;
-            try {
-                this.original.render(poseStack, buffer, light, player, limbSwing, limbSwingAmount, partialTick, ageInTicks, netHeadYaw, headPitch);
-            } finally {
-                collectingArmor = false;
-            }
+        void renderAnimated(AbstractClientPlayer player, float limbSwing, float limbSwingAmount, float partialTicks,
+                            float ageInTicks, float netHeadYaw, float headPitch, float scale) {
+            ModelPlayer main = this.renderer.model();
             for (int par2 = 0; par2 < 4; par2++) {
-                EquipmentSlot slot = ARMOR_SLOTS[par2];
-                ItemStack itemstack = player.getItemBySlot(slot);
-                if (!VANILLA_ARMOR_PIECES.contains(slot) || !(itemstack.getItem() instanceof ArmorItem armorItem)
-                        || armorItem.getEquipmentSlot() != slot || !main.isVanillaPartVisible(slot)) {
+                EntityEquipmentSlot slot = ARMOR_SLOTS[par2];
+                ItemStack itemstack = player.getItemStackFromSlot(slot);
+                if (!(itemstack.getItem() instanceof ItemArmor) || ((ItemArmor) itemstack.getItem()).getEquipmentSlot() != slot
+                        || !main.isVanillaPartVisible(slot)) {
                     continue;
                 }
-                ModelPlayer model = par2 == 2 ? this.armor.mainArmor : this.armor.chest;
+                ItemArmor armorItem = (ItemArmor) itemstack.getItem();
+                ModelPlayer model = par2 == 2 ? this.mainArmor : this.chestArmor;
                 if (par2 == 0) {
-                    model = this.armor.head;
+                    model = this.headArmor;
                 }
 
                 model.head.showModel = par2 == 0;
@@ -185,9 +234,9 @@ public final class PlayerLayers {
                 model.foot1.showModel = par2 == 2 || par2 == 3;
                 model.foot2.showModel = par2 == 2 || par2 == 3;
 
-                model.attackTime = main.attackTime;
-                model.riding = main.riding;
-                model.young = main.young;
+                model.swingProgress = main.swingProgress;
+                model.isRiding = main.isRiding;
+                model.isChild = main.isChild;
                 model.partialTick = main.partialTick;
                 model.heldItemRight = main.heldItemRight;
                 model.aimedBow = main.aimedBow;
@@ -195,162 +244,178 @@ public final class PlayerLayers {
                 model.itemPose = main.itemPose;
                 model.itemPoseRight = main.itemPoseRight;
                 model.itemPoseProgress = main.itemPoseProgress;
-                model.setupAnim(player, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+                model.setRotationAngles(limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch, scale, player);
 
-                boolean inner = slot == EquipmentSlot.LEGS;
-                ArmorMaterial material = armorItem.getMaterial().value();
-                for (int layerIdx = 0; layerIdx < material.layers().size(); layerIdx++) {
-                    ArmorMaterial.Layer layer = material.layers().get(layerIdx);
-                    int color = ArmorTextures.color(itemstack, player, layer, layerIdx);
-                    if (color != 0) {
-                        ResourceLocation texture = ArmorTextures.texture(player, itemstack, layer, inner, slot);
-                        model.renderToBuffer(poseStack, buffer.getBuffer(RenderType.armorCutoutNoCull(texture)), light, OverlayTexture.NO_OVERLAY, color);
-                    }
+                boolean inner = slot == EntityEquipmentSlot.LEGS;
+                this.renderer.bindTexture(ArmorTextures.texture(player, itemstack, slot, inner, null));
+                if (armorItem.hasOverlay(itemstack)) {
+                    model.renderAnimated(0xFF000000 | armorItem.getColor(itemstack));
+                    this.renderer.bindTexture(ArmorTextures.texture(player, itemstack, slot, inner, "overlay"));
                 }
-
-                ArmorTrim trim = itemstack.get(DataComponents.TRIM);
-                if (trim != null) {
-                    this.renderTrim(armorItem.getMaterial(), poseStack, buffer, light, trim, model, inner);
-                }
-                if (itemstack.hasFoil()) {
-                    model.renderToBuffer(poseStack, buffer.getBuffer(RenderType.armorEntityGlint()), light, OverlayTexture.NO_OVERLAY);
+                model.renderAnimated(-1);
+                if (itemstack.hasEffect()) {
+                    LayerArmorBase.renderEnchantedGlint(this.renderer, player, model, limbSwing, limbSwingAmount, partialTicks,
+                            ageInTicks, netHeadYaw, headPitch, scale);
                 }
             }
         }
+    }
 
-        private void renderTrim(Holder<ArmorMaterial> material, PoseStack poseStack, MultiBufferSource buffer, int light, ArmorTrim trim, ModelPlayer model, boolean inner) {
-            TextureAtlasSprite sprite = this.armorTrimAtlas.getSprite(inner ? trim.innerTexture(material) : trim.outerTexture(material));
-            VertexConsumer consumer = sprite.wrap(buffer.getBuffer(Sheets.armorTrimsSheet(trim.pattern().value().decal())));
-            model.renderToBuffer(poseStack, consumer, light, OverlayTexture.NO_OVERLAY);
+    /** Held items on the forearms; the sneaking pose is animated, so without vanilla's sneaking offset. */
+    private static final class AnimatedHeldItemLayer extends LayerHeldItem {
+        private final Renderer renderer;
+
+        AnimatedHeldItemLayer(Renderer renderer) {
+            super(renderer);
+            this.renderer = renderer;
+        }
+
+        @Override
+        public void doRenderLayer(EntityLivingBase entity, float limbSwing, float limbSwingAmount, float partialTicks,
+                                  float ageInTicks, float netHeadYaw, float headPitch, float scale) {
+            if (this.renderer.model().vanillaPose) {
+                super.doRenderLayer(entity, limbSwing, limbSwingAmount, partialTicks, ageInTicks, netHeadYaw, headPitch, scale);
+                return;
+            }
+            boolean rightHanded = entity.getPrimaryHand() == EnumHandSide.RIGHT;
+            ItemStack left = rightHanded ? entity.getHeldItemOffhand() : entity.getHeldItemMainhand();
+            ItemStack right = rightHanded ? entity.getHeldItemMainhand() : entity.getHeldItemOffhand();
+            if (!left.isEmpty() || !right.isEmpty()) {
+                GlStateManager.pushMatrix();
+                this.renderItem(entity, right, ItemCameraTransforms.TransformType.THIRD_PERSON_RIGHT_HAND, EnumHandSide.RIGHT);
+                this.renderItem(entity, left, ItemCameraTransforms.TransformType.THIRD_PERSON_LEFT_HAND, EnumHandSide.LEFT);
+                GlStateManager.popMatrix();
+            }
+        }
+
+        private void renderItem(EntityLivingBase entity, ItemStack stack, ItemCameraTransforms.TransformType transform, EnumHandSide side) {
+            if (stack.isEmpty()) {
+                return;
+            }
+            GlStateManager.pushMatrix();
+            this.translateToHand(side);
+            GlStateManager.rotate(-90.0F, 1.0F, 0.0F, 0.0F);
+            GlStateManager.rotate(180.0F, 0.0F, 1.0F, 0.0F);
+            boolean left = side == EnumHandSide.LEFT;
+            GlStateManager.translate((left ? -1 : 1) / 16.0F, 0.125F, -0.625F);
+            Minecraft.getMinecraft().getItemRenderer().renderItemSide(entity, stack, transform, left);
+            GlStateManager.popMatrix();
         }
     }
 
     /** Arrows stuck in the player, on the mod's joints (1.7.10 renderArrowsStuckInEntity). */
     private static final class StuckArrowsLayer extends AnimatedLayer {
-        private final EntityRenderDispatcher dispatcher;
-        /** One arrow entity reused for drawing, instead of a new one per arrow and per frame. */
-        private Arrow arrow;
-
-        StuckArrowsLayer(PlayerRenderer renderer, EntityRenderDispatcher dispatcher) {
-            super(renderer);
-            this.dispatcher = dispatcher;
+        StuckArrowsLayer(Renderer renderer, LayerArrow original) {
+            super(renderer, original);
         }
 
         @Override
-        void renderAnimated(PoseStack poseStack, MultiBufferSource buffer, int light, AbstractClientPlayer player,
-                           float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-            int count = player.getArrowCount();
+        void renderAnimated(AbstractClientPlayer player, float limbSwing, float limbSwingAmount, float partialTicks,
+                            float ageInTicks, float netHeadYaw, float headPitch, float scale) {
+            int count = player.getArrowCountInEntity();
             if (count <= 0) {
                 return;
             }
-            Level level = player.level();
-            if (this.arrow == null || this.arrow.level() != level) {
-                this.arrow = new Arrow(level, 0.0, 0.0, 0.0, new ItemStack(Items.ARROW), null);
-            }
-            this.arrow.setPos(player.getX(), player.getY(), player.getZ());
-            RandomSource random = RandomSource.create(player.getId());
+            EntityTippedArrow arrow = new EntityTippedArrow(player.world, player.posX, player.posY, player.posZ);
+            Random random = new Random(player.getEntityId());
+            RenderHelper.disableStandardItemLighting();
             for (int j = 0; j < count; j++) {
-                poseStack.pushPose();
-                float[] box = this.model().randomArrowTarget(random, poseStack);
+                GlStateManager.pushMatrix();
+                PoseStack pose = new PoseStack();
+                float[] box = this.renderer.model().randomArrowTarget(random, pose);
+                pose.applyToGl();
                 float f1 = random.nextFloat();
                 float f2 = random.nextFloat();
                 float f3 = random.nextFloat();
                 float f4 = (box[0] + (box[3] - box[0]) * f1) / 16.0F;
                 float f5 = (box[1] + (box[4] - box[1]) * f2) / 16.0F;
                 float f6 = (box[2] + (box[5] - box[2]) * f3) / 16.0F;
-                poseStack.translate(f4, f5, f6);
+                GlStateManager.translate(f4, f5, f6);
                 f1 = -(f1 * 2.0F - 1.0F);
                 f2 = -(f2 * 2.0F - 1.0F);
                 f3 = -(f3 * 2.0F - 1.0F);
                 float f7 = Mth.sqrt(f1 * f1 + f3 * f3);
-                this.arrow.setYRot((float) (Math.atan2(f1, f3) * 180.0 / Math.PI));
-                this.arrow.setXRot((float) (Math.atan2(f2, f7) * 180.0 / Math.PI));
-                this.arrow.yRotO = this.arrow.getYRot();
-                this.arrow.xRotO = this.arrow.getXRot();
-                this.dispatcher.render(this.arrow, 0.0, 0.0, 0.0, 0.0F, partialTick, poseStack, buffer, light);
-                poseStack.popPose();
+                arrow.rotationYaw = (float) (Math.atan2(f1, f3) * 180.0 / Math.PI);
+                arrow.rotationPitch = (float) (Math.atan2(f2, f7) * 180.0 / Math.PI);
+                arrow.prevRotationYaw = arrow.rotationYaw;
+                arrow.prevRotationPitch = arrow.rotationPitch;
+                this.renderer.getRenderManager().renderEntity(arrow, 0.0, 0.0, 0.0, 0.0F, partialTicks, false);
+                GlStateManager.popMatrix();
             }
+            RenderHelper.enableStandardItemLighting();
         }
     }
 
     private static final class EarsLayer extends AnimatedLayer {
-        EarsLayer(PlayerRenderer renderer) {
-            super(renderer);
+        EarsLayer(Renderer renderer, LayerDeadmau5Head original) {
+            super(renderer, original);
         }
 
         @Override
-        void renderAnimated(PoseStack poseStack, MultiBufferSource buffer, int light, AbstractClientPlayer player,
-                           float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-            if (!player.getName().getString().equals("deadmau5") || player.isInvisible() || !hasCustomSkin(player)) {
+        void renderAnimated(AbstractClientPlayer player, float limbSwing, float limbSwingAmount, float partialTicks,
+                            float ageInTicks, float netHeadYaw, float headPitch, float scale) {
+            if (!"deadmau5".equals(player.getName()) || !player.hasSkin() || player.isInvisible()) {
                 return;
             }
-            ModelPlayer playerModel = this.model();
-            VertexConsumer consumer = buffer.getBuffer(RenderType.entitySolid(player.getSkin().texture()));
-            int overlay = LivingEntityRenderer.getOverlayCoords(player, 0.0F);
+            ModelPlayer playerModel = this.renderer.model();
+            this.renderer.bindTexture(player.getLocationSkin());
             for (int i = 0; i < 2; i++) {
-                float f5 = player.yRotO + (player.getYRot() - player.yRotO) * partialTick
-                        - (player.yBodyRotO + (player.yBodyRot - player.yBodyRotO) * partialTick);
-                float f3 = player.xRotO + (player.getXRot() - player.xRotO) * partialTick;
-                poseStack.pushPose();
-                poseStack.mulPose(Axis.YP.rotationDegrees(f5));
-                poseStack.mulPose(Axis.XP.rotationDegrees(f3));
-                poseStack.translate(0.375F * (i * 2 - 1), 0.0F, 0.0F);
-                poseStack.translate(0.0F, -0.375F, 0.0F);
-                poseStack.mulPose(Axis.XP.rotationDegrees(-f3));
-                poseStack.mulPose(Axis.YP.rotationDegrees(-f5));
+                float f5 = player.prevRotationYaw + (player.rotationYaw - player.prevRotationYaw) * partialTicks
+                        - (player.prevRenderYawOffset + (player.renderYawOffset - player.prevRenderYawOffset) * partialTicks);
+                float f3 = player.prevRotationPitch + (player.rotationPitch - player.prevRotationPitch) * partialTicks;
+                GlStateManager.pushMatrix();
+                GlStateManager.rotate(f5, 0.0F, 1.0F, 0.0F);
+                GlStateManager.rotate(f3, 1.0F, 0.0F, 0.0F);
+                GlStateManager.translate(0.375F * (i * 2 - 1), 0.0F, 0.0F);
+                GlStateManager.translate(0.0F, -0.375F, 0.0F);
+                GlStateManager.rotate(-f3, 1.0F, 0.0F, 0.0F);
+                GlStateManager.rotate(-f5, 0.0F, 1.0F, 0.0F);
                 float f4 = 1.3333334F;
-                poseStack.scale(f4, f4, f4);
+                GlStateManager.scale(f4, f4, f4);
                 // 1.7.10 copied the angles of the never-animated ModelBiped head, i.e. zero.
                 playerModel.bipedEars.rotateAngleY = 0.0F;
                 playerModel.bipedEars.rotateAngleX = 0.0F;
                 playerModel.bipedEars.rotationPointX = 0.0F;
                 playerModel.bipedEars.rotationPointY = 0.0F;
-                playerModel.bipedEars.render(poseStack, consumer, light, overlay, -1);
-                poseStack.popPose();
+                VertexConsumer consumer = VertexConsumer.begin(false);
+                playerModel.bipedEars.render(new PoseStack(), consumer, 0, 0, -1);
+                VertexConsumer.end();
+                GlStateManager.popMatrix();
             }
-        }
-
-        private static boolean hasCustomSkin(AbstractClientPlayer player) {
-            ResourceLocation skin = player.getSkin().texture();
-            return !(skin.getNamespace().equals("minecraft") && skin.getPath().startsWith("textures/entity/player/"));
         }
     }
 
     /** 1.7.10 cape formula, attached to the mod's chest. */
     private static final class CloakLayer extends AnimatedLayer {
-        CloakLayer(PlayerRenderer renderer) {
-            super(renderer);
+        CloakLayer(Renderer renderer, LayerCape original) {
+            super(renderer, original);
         }
 
         @Override
-        void renderAnimated(PoseStack poseStack, MultiBufferSource buffer, int light, AbstractClientPlayer player,
-                           float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-            ResourceLocation cape = player.getSkin().capeTexture();
-            if (cape == null || player.isInvisible() || !player.isModelPartShown(PlayerModelPart.CAPE)
-                    || player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) {
+        void renderAnimated(AbstractClientPlayer player, float limbSwing, float limbSwingAmount, float partialTicks,
+                            float ageInTicks, float netHeadYaw, float headPitch, float scale) {
+            ResourceLocation cape = player.getLocationCape();
+            if (!player.hasPlayerInfo() || cape == null || player.isInvisible() || !player.isWearing(EnumPlayerModelParts.CAPE)
+                    || player.getItemStackFromSlot(EntityEquipmentSlot.CHEST).getItem() == Items.ELYTRA) {
                 return;
             }
-            ModelPlayer playerModel = this.model();
-            poseStack.pushPose();
-            double d0 = player.xCloakO + (player.xCloak - player.xCloakO) * partialTick - (player.xo + (player.getX() - player.xo) * partialTick);
-            double d1 = player.yCloakO + (player.yCloak - player.yCloakO) * partialTick - (player.yo + (player.getY() - player.yo) * partialTick);
-            double d2 = player.zCloakO + (player.zCloak - player.zCloakO) * partialTick - (player.zo + (player.getZ() - player.zo) * partialTick);
-            float f6 = player.yBodyRotO + (player.yBodyRot - player.yBodyRotO) * partialTick;
+            ModelPlayer playerModel = this.renderer.model();
+            this.renderer.bindTexture(cape);
+            GlStateManager.pushMatrix();
+            double d0 = player.prevChasingPosX + (player.chasingPosX - player.prevChasingPosX) * partialTicks - (player.prevPosX + (player.posX - player.prevPosX) * partialTicks);
+            double d1 = player.prevChasingPosY + (player.chasingPosY - player.prevChasingPosY) * partialTicks - (player.prevPosY + (player.posY - player.prevPosY) * partialTicks);
+            double d2 = player.prevChasingPosZ + (player.chasingPosZ - player.prevChasingPosZ) * partialTicks - (player.prevPosZ + (player.posZ - player.prevPosZ) * partialTicks);
+            float f6 = player.prevRenderYawOffset + (player.renderYawOffset - player.prevRenderYawOffset) * partialTicks;
             double d3 = Mth.sin(f6 * (float) Math.PI / 180.0F);
             double d4 = -Mth.cos(f6 * (float) Math.PI / 180.0F);
             float f7 = (float) d1 * 10.0F;
-            if (f7 < -6.0F) {
-                f7 = -6.0F;
-            }
-            if (f7 > 32.0F) {
-                f7 = 32.0F;
-            }
+            f7 = Mth.clamp(f7, -6.0F, 32.0F);
             float f8 = (float) (d0 * d3 + d2 * d4) * 100.0F;
             // 1.7.10 had no upper bound: at fast creative flight speeds the cape swung past horizontal and
-            // pointed straight up. Modern vanilla caps it at 150 (cape at most ~80° with level flight).
+            // pointed straight up. Later versions cap it at 150 (cape at most ~80° with level flight).
             f8 = Mth.clamp(f8, 0.0F, 150.0F);
-            float f10 = player.oBob + (player.bob - player.oBob) * partialTick;
-            f7 += Mth.sin((player.walkDistO + (player.walkDist - player.walkDistO) * partialTick) * 6.0F) * 32.0F * f10;
+            float f10 = player.prevCameraYaw + (player.cameraYaw - player.prevCameraYaw) * partialTicks;
+            f7 += Mth.sin((player.prevDistanceWalkedModified + (player.distanceWalkedModified - player.prevDistanceWalkedModified) * partialTicks) * 6.0F) * 32.0F * f10;
             // The cape hangs from the chest, which the animation can tilt forward (up to horizontal in the superman
             // flight pose): the angle computed above is from the vertical, so remove that tilt, without letting the
             // cape go into the back.
@@ -358,95 +423,65 @@ public final class PlayerLayers {
             float angle = Math.max(6.0F, 6.0F + f8 / 2.0F + f7 - Math.max(0.0F, lean));
             playerModel.bipedCloak.rotateAngleX = -angle * (float) Math.PI / 180.0F;
             playerModel.bipedCloak.rotateAngleY = (float) Math.PI;
-            this.toChest(poseStack);
-            playerModel.bipedCloak.render(poseStack, buffer.getBuffer(RenderType.entitySolid(cape)), light, OverlayTexture.NO_OVERLAY, -1);
-            poseStack.popPose();
+            toChest(playerModel);
+            VertexConsumer consumer = VertexConsumer.begin(false);
+            playerModel.bipedCloak.render(new PoseStack(), consumer, 0, 0, -1);
+            VertexConsumer.end();
+            GlStateManager.popMatrix();
         }
     }
 
-    /** Elytras did not exist in 1.7.10: vanilla ElytraLayer, attached to the mod's animated chest. */
+    /** Elytras did not exist in 1.7.10: the vanilla layer, attached to the mod's animated chest. */
     private static final class WingsLayer extends AnimatedLayer {
-        private final ElytraModel<AbstractClientPlayer> elytraModel;
-
-        WingsLayer(PlayerRenderer renderer, EntityRendererProvider.Context context) {
-            super(renderer);
-            this.elytraModel = new ElytraModel<>(context.bakeLayer(ModelLayers.ELYTRA));
+        WingsLayer(Renderer renderer, LayerElytra original) {
+            super(renderer, original);
         }
 
         @Override
-        void renderAnimated(PoseStack poseStack, MultiBufferSource buffer, int light, AbstractClientPlayer player,
-                           float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-            ItemStack stack = player.getItemBySlot(EquipmentSlot.CHEST);
-            if (!stack.is(Items.ELYTRA)) {
-                return;
-            }
-            PlayerSkin skin = player.getSkin();
-            ResourceLocation texture;
-            if (skin.elytraTexture() != null) {
-                texture = skin.elytraTexture();
-            } else if (skin.capeTexture() != null && player.isModelPartShown(PlayerModelPart.CAPE)) {
-                texture = skin.capeTexture();
-            } else {
-                texture = ELYTRA_TEXTURE;
-            }
-            ElytraModel<AbstractClientPlayer> elytra = this.elytraModel;
-            poseStack.pushPose();
-            this.toChest(poseStack);
+        void renderAnimated(AbstractClientPlayer player, float limbSwing, float limbSwingAmount, float partialTicks,
+                            float ageInTicks, float netHeadYaw, float headPitch, float scale) {
+            GlStateManager.pushMatrix();
+            toChest(this.renderer.model());
             // The mod's chest pivots at the waist; vanilla wings hang from the shoulders.
-            poseStack.translate(0.0F, -0.75F, 0.125F);
-            // Also clears EntityModel#young (true by default), which drew the wings half-sized and 1.5 blocks low.
-            this.getParentModel().copyPropertiesTo(elytra);
-            elytra.setupAnim(player, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
-            VertexConsumer consumer = ItemRenderer.getArmorFoilBuffer(buffer, RenderType.armorCutoutNoCull(texture), stack.hasFoil());
-            elytra.renderToBuffer(poseStack, consumer, light, OverlayTexture.NO_OVERLAY);
-            poseStack.popPose();
+            GlStateManager.translate(0.0F, -0.75F, 0.0F);
+            this.original.doRenderLayer(player, limbSwing, limbSwingAmount, partialTicks, ageInTicks, netHeadYaw, headPitch, scale);
+            GlStateManager.popMatrix();
         }
     }
 
-    /** Vanilla ParrotOnShoulderLayer places parrots relative to the whole entity; here they sit on the animated chest. */
+    /** Vanilla LayerEntityOnShoulder places parrots relative to the whole entity; here they sit on the animated chest. */
     private static final class ShoulderParrotLayer extends AnimatedLayer {
-        private final ParrotModel parrotModel;
+        private final ModelParrot parrotModel = new ModelParrot();
 
-        ShoulderParrotLayer(PlayerRenderer renderer, EntityRendererProvider.Context context) {
-            super(renderer);
-            this.parrotModel = new ParrotModel(context.bakeLayer(ModelLayers.PARROT));
+        ShoulderParrotLayer(Renderer renderer, LayerEntityOnShoulder original) {
+            super(renderer, original);
         }
 
         @Override
-        void renderAnimated(PoseStack poseStack, MultiBufferSource buffer, int light, AbstractClientPlayer player,
-                           float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch) {
-            this.renderParrot(poseStack, buffer, light, player, limbSwing, limbSwingAmount, netHeadYaw, headPitch, true);
-            this.renderParrot(poseStack, buffer, light, player, limbSwing, limbSwingAmount, netHeadYaw, headPitch, false);
+        void renderAnimated(AbstractClientPlayer player, float limbSwing, float limbSwingAmount, float partialTicks,
+                            float ageInTicks, float netHeadYaw, float headPitch, float scale) {
+            GlStateManager.enableRescaleNormal();
+            GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
+            this.renderParrot(player, player.getLeftShoulderEntity(), limbSwing, limbSwingAmount, partialTicks, netHeadYaw, headPitch, scale, true);
+            this.renderParrot(player, player.getRightShoulderEntity(), limbSwing, limbSwingAmount, partialTicks, netHeadYaw, headPitch, scale, false);
+            GlStateManager.disableRescaleNormal();
         }
 
-        private void renderParrot(PoseStack poseStack, MultiBufferSource buffer, int light, AbstractClientPlayer player,
-                                  float limbSwing, float limbSwingAmount, float netHeadYaw, float headPitch, boolean left) {
-            CompoundTag tag = left ? player.getShoulderEntityLeft() : player.getShoulderEntityRight();
-            if (EntityType.byString(tag.getString("id")).filter(type -> type == EntityType.PARROT).isEmpty()) {
+        private void renderParrot(AbstractClientPlayer player, NBTTagCompound tag, float limbSwing, float limbSwingAmount,
+                                  float partialTicks, float netHeadYaw, float headPitch, float scale, boolean left) {
+            if (tag.isEmpty() || !"minecraft:parrot".equals(tag.getString("id"))) {
                 return;
             }
-            poseStack.pushPose();
-            this.toChest(poseStack);
+            int variant = tag.getInteger("Variant");
+            this.renderer.bindTexture(RenderParrot.PARROT_TEXTURES[Math.floorMod(variant, RenderParrot.PARROT_TEXTURES.length)]);
+            GlStateManager.pushMatrix();
+            toChest(this.renderer.model());
             // Vanilla offsets, from the neck (12 pixels above the mod's chest pivot); sneaking is in the animation.
-            poseStack.translate(left ? 0.4F : -0.4F, -0.75F - 1.5F, 0.0F);
-            Parrot.Variant variant = Parrot.Variant.byId(tag.getInt("Variant"));
-            VertexConsumer consumer = buffer.getBuffer(this.parrotModel.renderType(ParrotRenderer.getVariantTexture(variant)));
-            this.parrotModel.renderOnShoulder(poseStack, consumer, light, OverlayTexture.NO_OVERLAY, limbSwing, limbSwingAmount,
-                    netHeadYaw, headPitch, player.tickCount);
-            poseStack.popPose();
-        }
-    }
-
-    private static final class ArmorModels {
-        final ModelPlayer mainArmor;
-        final ModelPlayer chest;
-        final ModelPlayer head;
-
-        ArmorModels(EntityRendererProvider.Context context) {
-            this.mainArmor = new ModelPlayer(context.bakeLayer(ModelLayers.PLAYER), false, 0.5F, true);
-            this.chest = new ModelPlayer(context.bakeLayer(ModelLayers.PLAYER), false, 1.0F, true);
-            this.head = new ModelPlayer(context.bakeLayer(ModelLayers.PLAYER), false, 0.5F, true);
-            this.head.chest.cubeList.clear();
+            GlStateManager.translate(left ? 0.4F : -0.4F, -0.75F - 1.5F, 0.0F);
+            this.parrotModel.setLivingAnimations(player, limbSwing, limbSwingAmount, partialTicks);
+            this.parrotModel.setRotationAngles(limbSwing, limbSwingAmount, 0.0F, netHeadYaw, headPitch, scale, player);
+            this.parrotModel.render(player, limbSwing, limbSwingAmount, 0.0F, netHeadYaw, headPitch, scale);
+            GlStateManager.popMatrix();
         }
     }
 }

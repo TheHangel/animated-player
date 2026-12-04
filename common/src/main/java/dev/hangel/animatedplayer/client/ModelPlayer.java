@@ -1,33 +1,28 @@
 package dev.hangel.animatedplayer.client;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.hangel.animatedplayer.compat.PoseStack;
+import dev.hangel.animatedplayer.compat.VertexConsumer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
-import net.minecraft.client.model.PlayerModel;
-import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.resources.PlayerSkin;
-import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.HumanoidArm;
-import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.vehicle.Boat;
-import net.minecraft.world.item.CrossbowItem;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.entity.player.PlayerModelPart;
-import net.minecraft.world.item.ArmorItem;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.UseAnim;
-import org.joml.Matrix4f;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
+import net.minecraft.client.entity.AbstractClientPlayer;
+import net.minecraft.client.model.ModelBase;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLiving;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.item.EntityBoat;
+import net.minecraft.entity.player.EnumPlayerModelParts;
+import net.minecraft.inventory.EntityEquipmentSlot;
+import net.minecraft.item.EnumAction;
+import net.minecraft.item.ItemArmor;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumHand;
+import net.minecraft.util.EnumHandSide;
+import dev.hangel.animatedplayer.compat.Mth;
+import java.nio.FloatBuffer;
+import java.util.Random;
 import dev.hangel.animatedplayer.config.ModSettings;
 import dev.hangel.animatedplayer.client.model.JointCap;
-import dev.hangel.animatedplayer.client.model.ModelBase;
 import dev.hangel.animatedplayer.client.model.ModelBox;
 import dev.hangel.animatedplayer.client.model.ModelJoint;
 import dev.hangel.animatedplayer.client.model.ModelObjRenderer;
@@ -38,7 +33,7 @@ import dev.hangel.animatedplayer.client.model.ModelRenderer;
  * vanilla parts are never drawn, but they are posed to follow the mod's joints so layers from other mods (and the
  * vanilla ones kept: held items, head items, spin attack, bee stingers) land on the animated body.
  */
-public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements ModelBase {
+public class ModelPlayer extends net.minecraft.client.model.ModelPlayer implements dev.hangel.animatedplayer.client.model.ModelBase {
     public final List<ModelRenderer> boxList = new ArrayList<>();
     public int heldItemRight = 0;
     public int aimedBow = 0;
@@ -49,6 +44,8 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
     public boolean itemPoseRight = true;
     /** Crossbow loading progress, 0 to 1. */
     public float itemPoseProgress;
+    /** No swimming pose in 1.12. */
+    private float swimAmount;
 
     public enum ItemPose {
         NONE, CROSSBOW_CHARGE, CROSSBOW_HOLD, SPYGLASS, HORN
@@ -99,7 +96,6 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
     private final boolean slimRenderer;
     /** Plain cube versions of the mesh forearms (RoundedLimbs off), for wide and slim arms. */
     private List<ModelBox> forearmCubesWide1, forearmCubesSlim1, forearmCubesWide2, forearmCubesSlim2;
-    private final PoseStack syncStack = new PoseStack();
     public static final float PI = (float) Math.PI;
     private static final int BOW_USE_DURATION = 72000;
     public float partialTick = 0.0F;
@@ -208,11 +204,12 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
     }
 
     /** {@code root} is a baked vanilla player model, only used for the vanilla parts other layers rely on. */
-    public ModelPlayer(ModelPart root, boolean slimRenderer, float f, boolean armor) {
-        super(root, slimRenderer);
+    public ModelPlayer(boolean slimRenderer, float f, boolean armor) {
+        super(0.0F, slimRenderer);
+        this.isChild = false;
         this.isArmor = armor;
         this.slimRenderer = slimRenderer;
-        this.young = false;
+        this.restPose = restPose(this.vanillaParts());
         this.initBipedParts();
         ModelBox box;
         this.pelvis = new ModelRenderer(this);
@@ -446,17 +443,17 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         if (this.isArmor) {
             return;
         }
-        boolean slim = player.getSkin().model() == PlayerSkin.Model.SLIM;
+        boolean slim = PlayerSkin.of(player).model() == PlayerSkin.Model.SLIM;
         // The 3D layer would poke through armor pieces, so it is hidden under them.
-        boolean chestArmor = player.getItemBySlot(EquipmentSlot.CHEST).getItem() instanceof ArmorItem;
-        boolean legArmor = player.getItemBySlot(EquipmentSlot.LEGS).getItem() instanceof ArmorItem
-                || player.getItemBySlot(EquipmentSlot.FEET).getItem() instanceof ArmorItem;
-        this.applyLayout(slim, player.isModelPartShown(PlayerModelPart.HAT),
-                !chestArmor && player.isModelPartShown(PlayerModelPart.JACKET),
-                !chestArmor && player.isModelPartShown(PlayerModelPart.RIGHT_SLEEVE),
-                !chestArmor && player.isModelPartShown(PlayerModelPart.LEFT_SLEEVE),
-                !legArmor && player.isModelPartShown(PlayerModelPart.RIGHT_PANTS_LEG),
-                !legArmor && player.isModelPartShown(PlayerModelPart.LEFT_PANTS_LEG));
+        boolean chestArmor = player.getItemStackFromSlot(EntityEquipmentSlot.CHEST).getItem() instanceof ItemArmor;
+        boolean legArmor = player.getItemStackFromSlot(EntityEquipmentSlot.LEGS).getItem() instanceof ItemArmor
+                || player.getItemStackFromSlot(EntityEquipmentSlot.FEET).getItem() instanceof ItemArmor;
+        this.applyLayout(slim, player.isWearing(EnumPlayerModelParts.HAT),
+                !chestArmor && player.isWearing(EnumPlayerModelParts.JACKET),
+                !chestArmor && player.isWearing(EnumPlayerModelParts.RIGHT_SLEEVE),
+                !chestArmor && player.isWearing(EnumPlayerModelParts.LEFT_SLEEVE),
+                !legArmor && player.isWearing(EnumPlayerModelParts.RIGHT_PANTS_LEG),
+                !legArmor && player.isWearing(EnumPlayerModelParts.LEFT_PANTS_LEG));
     }
 
     public void applyLayout(boolean slim, boolean hat, boolean jacket, boolean rightSleeve, boolean leftSleeve,
@@ -531,73 +528,55 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
 
     /** Per-frame state that 1.7.10 set in RenderPlayer before rendering. */
     @Override
-    public void prepareMobModel(AbstractClientPlayer player, float limbSwing, float limbSwingAmount, float partialTick) {
-        super.prepareMobModel(player, limbSwing, limbSwingAmount, partialTick);
+    public void setLivingAnimations(EntityLivingBase living, float limbSwing, float limbSwingAmount, float partialTick) {
+        super.setLivingAnimations(living, limbSwing, limbSwingAmount, partialTick);
+        if (!(living instanceof AbstractClientPlayer)) {
+            return;
+        }
+        AbstractClientPlayer player = (AbstractClientPlayer) living;
         this.partialTick = partialTick;
-        ItemStack stack = player.getMainHandItem();
+        ItemStack stack = player.getHeldItemMainhand();
         this.heldItemRight = stack.isEmpty() ? 0 : 1;
-        boolean usingMainHand = !stack.isEmpty() && player.getUseItemRemainingTicks() > 0 && player.getUsedItemHand() == InteractionHand.MAIN_HAND;
-        this.aimedBow = usingMainHand && stack.getUseAnimation() == UseAnim.BOW ? player.getUseItemRemainingTicks() : 0;
-        this.chargingSpear = usingMainHand && stack.getUseAnimation() == UseAnim.SPEAR;
-        this.updateItemPose(player);
+        boolean usingMainHand = !stack.isEmpty() && player.getItemInUseCount() > 0 && player.getActiveHand() == EnumHand.MAIN_HAND;
+        this.aimedBow = usingMainHand && stack.getItemUseAction() == EnumAction.BOW ? player.getItemInUseCount() : 0;
+        // No trident, crossbow, spyglass or goat horn in 1.12.
+        this.chargingSpear = false;
+        this.itemPose = ItemPose.NONE;
+        this.itemPoseProgress = 0.0F;
         this.setSkinLayout(player);
     }
 
-    /** Same item poses as vanilla's HumanoidModel.ArmPose for crossbows, spyglasses and goat horns, either hand. */
-    private void updateItemPose(AbstractClientPlayer player) {
-        this.itemPose = ItemPose.NONE;
-        this.itemPoseProgress = 0.0F;
-        HumanoidArm mainArm = player.getMainArm();
-        if (player.isUsingItem()) {
-            ItemStack used = player.getUseItem();
-            boolean right = (player.getUsedItemHand() == InteractionHand.MAIN_HAND) == (mainArm == HumanoidArm.RIGHT);
-            switch (used.getUseAnimation()) {
-                case CROSSBOW -> {
-                    this.itemPose = ItemPose.CROSSBOW_CHARGE;
-                    float duration = CrossbowItem.getChargeDuration(used, player);
-                    this.itemPoseProgress = Mth.clamp((player.getTicksUsingItem() + this.partialTick) / duration, 0.0F, 1.0F);
-                }
-                case SPYGLASS -> this.itemPose = ItemPose.SPYGLASS;
-                case TOOT_HORN -> this.itemPose = ItemPose.HORN;
-                default -> {
-                }
-            }
-            if (this.itemPose != ItemPose.NONE) {
-                this.itemPoseRight = right;
-                return;
-            }
-        }
-        for (InteractionHand hand : InteractionHand.values()) {
-            ItemStack held = player.getItemInHand(hand);
-            if (held.is(Items.CROSSBOW) && CrossbowItem.isCharged(held)) {
-                this.itemPose = ItemPose.CROSSBOW_HOLD;
-                this.itemPoseRight = (hand == InteractionHand.MAIN_HAND) == (mainArm == HumanoidArm.RIGHT);
-                return;
-            }
-        }
-    }
-
     @Override
-    public void setupAnim(AbstractClientPlayer entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
-        // The vanilla parts were moved onto the animated body last frame (syncVanillaParts), and vanilla's setupAnim
-        // does not set every position: start from their rest pose, or a vanilla-drawn player would be dislocated.
+    public void setRotationAngles(float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch,
+                                  float scale, Entity entityIn) {
+        // The vanilla parts were moved onto the animated body last frame (syncVanillaParts), and vanilla's
+        // setRotationAngles does not set every position: start from their rest pose, or a vanilla-drawn player
+        // would be dislocated.
         if (!this.isArmor) {
-            for (ModelPart part : new ModelPart[]{super.head, this.hat, this.body, this.jacket, this.rightArm, this.leftArm,
-                    this.rightSleeve, this.leftSleeve, this.rightLeg, this.leftLeg, this.rightPants, this.leftPants}) {
-                part.resetPose();
+            net.minecraft.client.model.ModelRenderer[] parts = this.vanillaParts();
+            for (int p = 0; p < parts.length; p++) {
+                float[] rest = this.restPose[p];
+                parts[p].setRotationPoint(rest[0], rest[1], rest[2]);
+                parts[p].rotateAngleX = parts[p].rotateAngleY = parts[p].rotateAngleZ = 0.0F;
             }
         }
-        super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+        super.setRotationAngles(limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch, scale, entityIn);
+        if (!(entityIn instanceof AbstractClientPlayer)) {
+            this.vanillaPose = true;
+            return;
+        }
+        AbstractClientPlayer entity = (AbstractClientPlayer) entityIn;
         this.vanillaPose = !this.isArmor && ClientProxy.useVanilla(entity);
         if (renderingFirstPersonHand || this.vanillaPose) {
             return;
         }
         this.entity = entity;
         this.poseData = PlayerData.getPlayerData(entity);
-        this.foodLevel = entity.getFoodData().getFoodLevel();
-        this.ridingMob = entity.getVehicle() instanceof Mob;
-        if (entity.getVehicle() instanceof Boat boat && boat.getControllingPassenger() == entity) {
+        this.foodLevel = entity.getFoodStats().getFoodLevel();
+        this.ridingMob = entity.getRidingEntity() instanceof EntityLiving;
+        if (entity.getRidingEntity() instanceof EntityBoat && entity.getRidingEntity().getControllingPassenger() == entity) {
             // Boat paddle 0 is on the left, 1 on the right.
+            EntityBoat boat = (EntityBoat) entity.getRidingEntity();
             this.rowLeft = boat.getRowingTime(0, this.partialTick);
             this.rowRight = boat.getRowingTime(1, this.partialTick);
         } else {
@@ -614,14 +593,19 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         }
     }
 
-    /** Draws the hierarchy from the pelvis; the joints were posed by {@link #setupAnim}. */
+    /** Draws the model, posed by {@link #setRotationAngles}: the mod's hierarchy, or the vanilla parts (vanilla pose). */
     @Override
-    public void renderToBuffer(PoseStack poseStack, VertexConsumer consumer, int light, int overlay, int color) {
-        if (this.poseData == null) {
+    public void render(Entity entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch, float scale) {
+        if (this.vanillaPose) {
+            super.render(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch, scale);
             return;
         }
-        if (this.vanillaPose) {
-            super.renderToBuffer(poseStack, consumer, light, overlay, color);
+        this.renderAnimated(-1);
+    }
+
+    /** The mod's hierarchy from the pelvis, in the current GL frame (the entity's model space); {@code color}: ARGB tint. */
+    public void renderAnimated(int color) {
+        if (this.poseData == null) {
             return;
         }
         if (!this.isArmor) {
@@ -629,33 +613,37 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
             ModelBox.visiblePixels = this.poseData.textureInfo.skinInfo;
             this.selectMeshes(this.poseData.textureInfo.skinInfo);
         }
-        this.pelvis.render(poseStack, consumer, light, overlay, color);
+        VertexConsumer consumer = VertexConsumer.begin(color != -1);
+        this.pelvis.render(new PoseStack(), consumer, 0, 0, color);
+        VertexConsumer.end();
         ModelBox.visiblePixels = null;
     }
 
     /**
      * Where vanilla (and other mods) attach held items: the mod's forearm instead of the stiff vanilla arm.
      * The mod used translate(0.03, 0.135, -0.01) on the forearm where 1.7.10 vanilla used (-1/16, 7/16, 1/16) on the
-     * arm; the vanilla offset is undone because ItemInHandLayer applies the modern equivalent right after.
+     * arm; the vanilla offset is undone because LayerHeldItem applies the same offset right after.
      */
     @Override
-    public void translateToHand(HumanoidArm arm, PoseStack poseStack) {
+    public void postRenderArm(float scale, EnumHandSide side) {
         if (this.poseData == null || this.isArmor || this.vanillaPose) {
-            super.translateToHand(arm, poseStack);
+            super.postRenderArm(scale, side);
             return;
         }
-        boolean left = arm == HumanoidArm.LEFT;
-        float side = left ? -1.0F : 1.0F;
+        PoseStack poseStack = new PoseStack();
+        boolean left = side == EnumHandSide.LEFT;
+        float sign = left ? -1.0F : 1.0F;
         this.pelvis.translateAndRotate(poseStack);
         this.chest.translateAndRotate(poseStack);
         (left ? this.arm2 : this.arm1).translateAndRotate(poseStack);
         (left ? this.forearm2 : this.forearm1).translateAndRotate(poseStack);
-        poseStack.translate(0.03F * side, 0.135F, -0.01F);
+        poseStack.translate(0.03F * sign, 0.135F, -0.01F);
         if (this.slim) {
             // Vanilla moves items half a pixel towards the body for 3px arms.
-            poseStack.translate(0.5F / 16.0F * side, 0.0F, 0.0F);
+            poseStack.translate(0.5F / 16.0F * sign, 0.0F, 0.0F);
         }
-        poseStack.translate(0.0625F * side, -0.4375F, -0.0625F);
+        poseStack.translate(0.0625F * sign, -0.4375F, -0.0625F);
+        poseStack.applyToGl();
     }
 
     /**
@@ -664,16 +652,16 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
      * customization options (hat, jacket, sleeves, pants).
      */
     private void applyVanillaVisibility() {
-        this.head.showModel = super.head.visible;
-        this.headwear.showModel = this.headwear.showModel && this.hat.visible;
-        this.chest.hideOwn = !this.body.visible;
-        this.jacketLayer.showModel = this.jacketLayer.showModel && this.jacket.visible;
-        this.arm1.showModel = this.rightArm.visible;
-        this.arm2.showModel = this.leftArm.visible;
-        this.leg1.showModel = this.rightLeg.visible;
-        this.leg2.showModel = this.leftLeg.visible;
-        boolean rightSleeve = this.rightSleeve.visible;
-        boolean leftSleeve = this.leftSleeve.visible;
+        this.head.showModel = this.bipedHead.showModel;
+        this.headwear.showModel = this.headwear.showModel && this.bipedHeadwear.showModel;
+        this.chest.hideOwn = !this.bipedBody.showModel;
+        this.jacketLayer.showModel = this.jacketLayer.showModel && this.bipedBodyWear.showModel;
+        this.arm1.showModel = this.bipedRightArm.showModel;
+        this.arm2.showModel = this.bipedLeftArm.showModel;
+        this.leg1.showModel = this.bipedRightLeg.showModel;
+        this.leg2.showModel = this.bipedLeftLeg.showModel;
+        boolean rightSleeve = this.bipedRightArmwear.showModel;
+        boolean leftSleeve = this.bipedLeftArmwear.showModel;
         this.sleeveWide1.showModel &= rightSleeve;
         this.sleeveSlim1.showModel &= rightSleeve;
         this.lowerSleeveWide1.showModel &= rightSleeve;
@@ -682,18 +670,18 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         this.sleeveSlim2.showModel &= leftSleeve;
         this.lowerSleeveWide2.showModel &= leftSleeve;
         this.lowerSleeveSlim2.showModel &= leftSleeve;
-        this.pants1.showModel &= this.rightPants.visible;
-        this.lowerPants1.showModel &= this.rightPants.visible;
-        this.pants2.showModel &= this.leftPants.visible;
-        this.lowerPants2.showModel &= this.leftPants.visible;
+        this.pants1.showModel &= this.bipedRightLegwear.showModel;
+        this.lowerPants1.showModel &= this.bipedRightLegwear.showModel;
+        this.pants2.showModel &= this.bipedLeftLegwear.showModel;
+        this.lowerPants2.showModel &= this.bipedLeftLegwear.showModel;
     }
 
     /** Whether the vanilla part an armor piece covers is shown (hidden by another mod, or not). */
-    public boolean isVanillaPartVisible(EquipmentSlot slot) {
+    public boolean isVanillaPartVisible(EntityEquipmentSlot slot) {
         return switch (slot) {
-            case HEAD -> super.head.visible;
-            case CHEST -> this.body.visible || this.rightArm.visible || this.leftArm.visible;
-            case LEGS, FEET -> this.rightLeg.visible || this.leftLeg.visible;
+            case HEAD -> this.bipedHead.showModel;
+            case CHEST -> this.bipedBody.showModel || this.bipedRightArm.showModel || this.bipedLeftArm.showModel;
+            case LEGS, FEET -> this.bipedRightLeg.showModel || this.bipedLeftLeg.showModel;
             default -> true;
         };
     }
@@ -701,36 +689,58 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
     /** Copies the world transform of the mod's joints onto the matching vanilla parts. */
     private void syncVanillaParts() {
         float slimY = this.slimRenderer ? 0.5F : 0.0F;
-        this.sync(super.head, 0.0F, 0.0F, this.pelvis, this.chest, this.head, this.head.getModel());
-        this.sync(this.body, 0.0F, -12.0F, this.pelvis, this.chest);
-        this.sync(this.rightArm, 1.0F, slimY, this.pelvis, this.chest, this.arm1);
-        this.sync(this.leftArm, -1.0F, slimY, this.pelvis, this.chest, this.arm2);
-        this.sync(this.rightLeg, 0.1F, 0.0F, this.pelvis, this.leg1, this.leg1.getModel());
-        this.sync(this.leftLeg, -0.1F, 0.0F, this.pelvis, this.leg2, this.leg2.getModel());
-        this.hat.copyFrom(super.head);
-        this.jacket.copyFrom(this.body);
-        this.rightSleeve.copyFrom(this.rightArm);
-        this.leftSleeve.copyFrom(this.leftArm);
-        this.rightPants.copyFrom(this.rightLeg);
-        this.leftPants.copyFrom(this.leftLeg);
+        this.sync(this.bipedHead, 0.0F, 0.0F, this.pelvis, this.chest, this.head, this.head.getModel());
+        this.sync(this.bipedBody, 0.0F, -12.0F, this.pelvis, this.chest);
+        this.sync(this.bipedRightArm, 1.0F, slimY, this.pelvis, this.chest, this.arm1);
+        this.sync(this.bipedLeftArm, -1.0F, slimY, this.pelvis, this.chest, this.arm2);
+        this.sync(this.bipedRightLeg, 0.1F, 0.0F, this.pelvis, this.leg1, this.leg1.getModel());
+        this.sync(this.bipedLeftLeg, -0.1F, 0.0F, this.pelvis, this.leg2, this.leg2.getModel());
+        ModelBase.copyModelAngles(this.bipedHead, this.bipedHeadwear);
+        ModelBase.copyModelAngles(this.bipedBody, this.bipedBodyWear);
+        ModelBase.copyModelAngles(this.bipedRightArm, this.bipedRightArmwear);
+        ModelBase.copyModelAngles(this.bipedLeftArm, this.bipedLeftArmwear);
+        ModelBase.copyModelAngles(this.bipedRightLeg, this.bipedRightLegwear);
+        ModelBase.copyModelAngles(this.bipedLeftLeg, this.bipedLeftLegwear);
     }
 
     /** {@code dx, dy}: vanilla pivot in the last joint's frame, in pixels. */
-    private void sync(ModelPart target, float dx, float dy, ModelRenderer... chain) {
-        PoseStack stack = this.syncStack;
-        stack.setIdentity();
+    private void sync(net.minecraft.client.model.ModelRenderer target, float dx, float dy, ModelRenderer... chain) {
+        PoseStack stack = new PoseStack();
         for (ModelRenderer joint : chain) {
             joint.translateAndRotate(stack);
         }
         stack.translate(dx / 16.0F, dy / 16.0F, 0.0F);
-        Matrix4f m = stack.last().pose();
-        target.x = m.m30() * 16.0F;
-        target.y = m.m31() * 16.0F;
-        target.z = m.m32() * 16.0F;
-        Vector3f angles = m.getUnnormalizedRotation(new Quaternionf()).getEulerAnglesZYX(new Vector3f());
-        target.xRot = angles.x();
-        target.yRot = angles.y();
-        target.zRot = angles.z();
+        // Column-major: m[col * 4 + row]. Rotation R = Rz * Ry * Rx, as net.minecraft.client.model.ModelRenderer#translateAndRotate applies it.
+        FloatBuffer buffer = FloatBuffer.allocate(16);
+        stack.last().pose().store(buffer);
+        float[] m = buffer.array();
+        target.rotationPointX = m[12] * 16.0F;
+        target.rotationPointY = m[13] * 16.0F;
+        target.rotationPointZ = m[14] * 16.0F;
+        float r00 = m[0];
+        float r10 = m[1];
+        float r20 = m[2];
+        float r21 = m[6];
+        float r22 = m[10];
+        target.rotateAngleX = (float) Math.atan2(r21, r22);
+        target.rotateAngleY = (float) Math.atan2(-r20, Math.sqrt(r21 * r21 + r22 * r22));
+        target.rotateAngleZ = (float) Math.atan2(r10, r00);
+    }
+
+    /** The vanilla parts vanilla's setupAnim may leave moved, with their rest positions (no net.minecraft.client.model.ModelRenderer#resetPose in 1.16). */
+    private net.minecraft.client.model.ModelRenderer[] vanillaParts() {
+        return new net.minecraft.client.model.ModelRenderer[]{this.bipedHead, this.bipedHeadwear, this.bipedBody, this.bipedBodyWear, this.bipedRightArm, this.bipedLeftArm,
+                this.bipedRightArmwear, this.bipedLeftArmwear, this.bipedRightLeg, this.bipedLeftLeg, this.bipedRightLegwear, this.bipedLeftLegwear};
+    }
+
+    private final float[][] restPose;
+
+    private static float[][] restPose(net.minecraft.client.model.ModelRenderer[] parts) {
+        float[][] pose = new float[parts.length][];
+        for (int i = 0; i < parts.length; i++) {
+            pose[i] = new float[]{parts[i].rotationPointX, parts[i].rotationPointY, parts[i].rotationPointZ};
+        }
+        return pose;
     }
 
     /**
@@ -744,8 +754,8 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
         this.foodLevel = foodLevel;
         this.ridingMob = false;
         this.rowLeft = this.rowRight = Float.NaN;
-        this.riding = false;
-        this.attackTime = attackTime;
+        this.isRiding = false;
+        this.swingProgress = attackTime;
         this.partialTick = partialTick;
         this.heldItemRight = holdingItem ? 1 : 0;
         this.aimedBow = 0;
@@ -763,34 +773,36 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
     public void poseVanillaPreview(PlayerData data, float limbSwing, float limbSwingAmount, float netHeadYaw, float headPitch) {
         this.poseData = data;
         this.vanillaPose = true;
-        this.riding = false;
-        this.crouching = false;
+        this.isRiding = false;
+        this.isSneak = false;
         this.swimAmount = 0.0F;
         float armY = this.slimRenderer ? 2.5F : 2.0F;
-        resetPart(super.head, 0.0F, 0.0F);
-        super.head.xRot = headPitch * PI / 180.0F;
-        super.head.yRot = netHeadYaw * PI / 180.0F;
-        resetPart(this.body, 0.0F, 0.0F);
-        resetPart(this.rightArm, -5.0F, armY);
-        resetPart(this.leftArm, 5.0F, armY);
-        resetPart(this.rightLeg, -1.9F, 12.0F);
-        resetPart(this.leftLeg, 1.9F, 12.0F);
+        resetPart(this.bipedHead, 0.0F, 0.0F);
+        this.bipedHead.rotateAngleX = headPitch * PI / 180.0F;
+        this.bipedHead.rotateAngleY = netHeadYaw * PI / 180.0F;
+        resetPart(this.bipedBody, 0.0F, 0.0F);
+        resetPart(this.bipedRightArm, -5.0F, armY);
+        resetPart(this.bipedLeftArm, 5.0F, armY);
+        resetPart(this.bipedRightLeg, -1.9F, 12.0F);
+        resetPart(this.bipedLeftLeg, 1.9F, 12.0F);
         // HumanoidModel#setupAnim walk cycle.
-        this.rightArm.xRot = Mth.cos(limbSwing * 0.6662F + PI) * limbSwingAmount;
-        this.leftArm.xRot = Mth.cos(limbSwing * 0.6662F) * limbSwingAmount;
-        this.rightLeg.xRot = Mth.cos(limbSwing * 0.6662F) * 1.4F * limbSwingAmount;
-        this.leftLeg.xRot = Mth.cos(limbSwing * 0.6662F + PI) * 1.4F * limbSwingAmount;
-        this.hat.copyFrom(super.head);
-        this.jacket.copyFrom(this.body);
-        this.rightSleeve.copyFrom(this.rightArm);
-        this.leftSleeve.copyFrom(this.leftArm);
-        this.rightPants.copyFrom(this.rightLeg);
-        this.leftPants.copyFrom(this.leftLeg);
+        this.bipedRightArm.rotateAngleX = Mth.cos(limbSwing * 0.6662F + PI) * limbSwingAmount;
+        this.bipedLeftArm.rotateAngleX = Mth.cos(limbSwing * 0.6662F) * limbSwingAmount;
+        this.bipedRightLeg.rotateAngleX = Mth.cos(limbSwing * 0.6662F) * 1.4F * limbSwingAmount;
+        this.bipedLeftLeg.rotateAngleX = Mth.cos(limbSwing * 0.6662F + PI) * 1.4F * limbSwingAmount;
+        ModelBase.copyModelAngles(this.bipedHead, this.bipedHeadwear);
+        ModelBase.copyModelAngles(this.bipedBody, this.bipedBodyWear);
+        ModelBase.copyModelAngles(this.bipedRightArm, this.bipedRightArmwear);
+        ModelBase.copyModelAngles(this.bipedLeftArm, this.bipedLeftArmwear);
+        ModelBase.copyModelAngles(this.bipedRightLeg, this.bipedRightLegwear);
+        ModelBase.copyModelAngles(this.bipedLeftLeg, this.bipedLeftLegwear);
     }
 
-    private static void resetPart(ModelPart part, float x, float y) {
-        part.setPos(x, y, 0.0F);
-        part.setRotation(0.0F, 0.0F, 0.0F);
+    private static void resetPart(net.minecraft.client.model.ModelRenderer part, float x, float y) {
+        part.setRotationPoint(x, y, 0.0F);
+        part.rotateAngleX = 0.0F;
+        part.rotateAngleY = 0.0F;
+        part.rotateAngleZ = 0.0F;
     }
 
     /** The animation part of the original render(entity, f, f1, f2, f3, f4, f5). */
@@ -828,7 +840,7 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
      */
     private void applyIntensity() {
         float k = ModSettings.INTENSITY.get() / 100.0F;
-        if (k == 1.0F || this.aimedBow > 0 || this.chargingSpear || this.itemPose != ItemPose.NONE || this.riding) {
+        if (k == 1.0F || this.aimedBow > 0 || this.chargingSpear || this.itemPose != ItemPose.NONE || this.isRiding) {
             return;
         }
         multiplyAngles(k, this.pelvis, this.chest, this.head);
@@ -843,7 +855,7 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
      * Places {@code poseStack} on a random body part for a stuck arrow and returns that part's box
      * (x1, y1, z1, x2, y2, z2 in pixels). Mesh parts (chest, forearms, feet) use their box equivalent.
      */
-    public float[] randomArrowTarget(RandomSource random, PoseStack poseStack) {
+    public float[] randomArrowTarget(Random random, PoseStack poseStack) {
         float armX = this.slim ? -1.0F : -2.0F;
         float armW = this.slim ? 3.0F : 4.0F;
         int part = random.nextInt(10);
@@ -1354,7 +1366,7 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
             this.forearm1.rotateAngleX -= (PI / 5) * f1;
         }
 
-        if (this.riding) {
+        if (this.isRiding) {
             resetAngles(this.chest, this.pelvis, this.head);
             resetAngles(this.arm1, this.arm2, this.forearm1, this.forearm2);
             resetAngles(this.leg1, this.leg2, this.leg1.getModel(), this.leg2.getModel());
@@ -1393,7 +1405,7 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
 
         if (this.aimedBow > 0) {
             if (this.entity != null) {
-                this.entity.yBodyRot = this.entity.getYRot() - 40.0F;
+                this.entity.renderYawOffset = this.entity.rotationYaw - 40.0F;
             }
             float aimTick = ((BOW_USE_DURATION - this.aimedBow) + partialTick) / 22.0F;
             aimTick = Math.min(1.0F, aimTick);
@@ -1417,7 +1429,7 @@ public class ModelPlayer extends PlayerModel<AbstractClientPlayer> implements Mo
 
         this.animateItemPose(facePitch, faceYaw);
 
-        float onGround = this.attackTime;
+        float onGround = this.swingProgress;
         if (onGround > 1.0E-4F) {
             resetAngles(this.arm1);
             this.arm1.rotateAngleX = 0.1F;

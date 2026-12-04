@@ -57,17 +57,32 @@ public final class ModSettings {
             "Render the second skin layer (jacket, sleeves, pants) in 3D, like the hat. Off: flat, as in vanilla (for mods such as 3D Skin Layers).");
 
     /** Screen sections, in display order: title key suffix, then its options. */
-    public static final List<Section> SECTIONS = List.of(
-            new Section("general", List.of(ENABLED, APPLY_TO, ANIMATION_DISTANCE, INTENSITY)),
-            new Section("animations", List.of(IDLE_ANIMATION, SWORD_ANIMATION, SUPERMAN_FLY)),
-            new Section("face", List.of(ANIMATE_FACE, EYE_MOVEMENT, EYEBROW_EXPRESSIONS, HUNGER_EYEBROWS, BREATHLESS_MOUTH)),
-            new Section("skin", List.of(ROUNDED_LIMBS, BETTER_HAT, SKIN_LAYERS_3D)));
+    public static final List<Section> SECTIONS = java.util.Arrays.asList(
+            new Section("general", ENABLED, APPLY_TO, ANIMATION_DISTANCE, INTENSITY),
+            new Section("animations", IDLE_ANIMATION, SWORD_ANIMATION, SUPERMAN_FLY),
+            new Section("face", ANIMATE_FACE, EYE_MOVEMENT, EYEBROW_EXPRESSIONS, HUNGER_EYEBROWS, BREATHLESS_MOUTH),
+            new Section("skin", ROUNDED_LIMBS, BETTER_HAT, SKIN_LAYERS_3D));
 
     public enum ApplyTo {
         ALL, SELF, OTHERS
     }
 
-    public record Section(String key, List<Option<?>> options) {
+    public static final class Section {
+        private final String key;
+        private final List<Option<?>> options;
+
+        Section(String key, Option<?>... options) {
+            this.key = key;
+            this.options = java.util.Arrays.asList(options);
+        }
+
+        public String key() {
+            return this.key;
+        }
+
+        public List<Option<?>> options() {
+            return this.options;
+        }
     }
 
     private ModSettings() {
@@ -139,7 +154,7 @@ public final class ModSettings {
         return option;
     }
 
-    public abstract static sealed class Option<T> permits BooleanOption, IntOption, EnumOption {
+    public abstract static class Option<T> {
         public final String key;
         public final T defaultValue;
         final String comment;

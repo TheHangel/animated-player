@@ -1,14 +1,14 @@
 package dev.hangel.animatedplayer.client;
 
-import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.tags.FluidTags;
-import net.minecraft.tags.ItemTags;
-import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.UseAnim;
+import net.minecraft.client.entity.AbstractClientPlayer;
+import net.minecraft.client.entity.EntityPlayerSP;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.block.material.Material;
+import net.minecraft.item.ItemSword;
+import net.minecraft.init.MobEffects;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.EnumAction;
 import dev.hangel.animatedplayer.AnimatedPlayer;
 
 public class PlayerData {
@@ -62,7 +62,7 @@ public class PlayerData {
 
     /** Runs every tick until the current skin has been read (instantly for cached skins). */
     public void initTextureInfo(AbstractClientPlayer player) {
-        ResourceLocation skin = player.getSkin().texture();
+        ResourceLocation skin = PlayerSkin.of(player).texture();
         // A player starts with a default skin until theirs is downloaded (or changes skin): read again on every change.
         if (this.textureInfo.init && skin.equals(this.textureInfo.skin)) {
             return;
@@ -87,16 +87,16 @@ public class PlayerData {
         this.textureInfo.animateMouth = info.mouth;
     }
 
-    public boolean updateExhaustion(Player player) {
+    public boolean updateExhaustion(EntityPlayer player) {
         boolean flag = false;
         boolean jump = false;
-        if (player instanceof LocalPlayer local) {
-            jump = local.input.jumping;
+        if (player instanceof EntityPlayerSP local) {
+            jump = local.movementInput.jump;
         }
         if (player.isSprinting() || jump || player.isInWater() || player.hurtTime > 0) {
             flag = true;
         }
-        if (player.hasEffect(MobEffects.MOVEMENT_SLOWDOWN) || player.hasEffect(MobEffects.HUNGER)) {
+        if (player.isPotionActive(MobEffects.SLOWNESS) || player.isPotionActive(MobEffects.HUNGER)) {
             flag = true;
         }
         if (flag) {
@@ -107,46 +107,44 @@ public class PlayerData {
         return !player.isInWater() && this.exhaustionOffset > 0;
     }
 
-    public boolean shouldArchBrows(Player player, ItemStack stack) {
-        if (player.swinging || player.isShiftKeyDown()) {
+    public boolean shouldArchBrows(EntityPlayer player, ItemStack stack) {
+        if (player.isSwingInProgress || player.isSneaking()) {
             return true;
         }
         if (!stack.isEmpty()) {
-            if (stack.is(ItemTags.SWORDS)) {
+            if (stack.getItem() instanceof ItemSword) {
                 return true;
             }
-            return isUsing(player, stack, UseAnim.BOW);
+            return isUsing(player, stack, EnumAction.BOW);
         }
         return false;
     }
 
-    public boolean isAirborne(Player player) {
-        return this.isAirborne = !player.onGround() && !player.isInWater() && !player.isEyeInFluid(FluidTags.LAVA) && !player.isSleeping();
+    public boolean isAirborne(EntityPlayer player) {
+        return this.isAirborne = !player.onGround && !player.isInWater() && !player.isInsideOfMaterial(Material.LAVA) && !player.isPlayerSleeping();
     }
 
-    public boolean isBlocking(Player player, ItemStack stack) {
-        return isUsing(player, stack, UseAnim.BLOCK);
+    public boolean isBlocking(EntityPlayer player, ItemStack stack) {
+        return isUsing(player, stack, EnumAction.BLOCK);
     }
 
-    public boolean isEating(Player player, ItemStack stack) {
-        return isUsing(player, stack, UseAnim.EAT);
+    public boolean isEating(EntityPlayer player, ItemStack stack) {
+        return isUsing(player, stack, EnumAction.EAT);
     }
 
-    public boolean isDrinking(Player player, ItemStack stack) {
-        return isUsing(player, stack, UseAnim.DRINK);
+    public boolean isDrinking(EntityPlayer player, ItemStack stack) {
+        return isUsing(player, stack, EnumAction.DRINK);
     }
 
-    static boolean isUsing(Player player, ItemStack stack, UseAnim anim) {
-        return !stack.isEmpty() && player.getUseItemRemainingTicks() > 0 && stack.getUseAnimation() == anim;
+    static boolean isUsing(EntityPlayer player, ItemStack stack, EnumAction anim) {
+        return !stack.isEmpty() && player.getItemInUseCount() > 0 && stack.getItemUseAction() == anim;
     }
+
+    /** Animation state per player, dropped with the player (no mixin to keep it on the entity in 1.12). */
+    private static final java.util.Map<AbstractClientPlayer, PlayerData> DATA = new java.util.WeakHashMap<>();
 
     public static PlayerData getPlayerData(AbstractClientPlayer player) {
-        return ((Holder) player).animatedplayer$getData();
-    }
-
-    /** Implemented on AbstractClientPlayer by MixinAbstractClientPlayer. */
-    public interface Holder {
-        PlayerData animatedplayer$getData();
+        return DATA.computeIfAbsent(player, p -> new PlayerData());
     }
 
     public static class TextureInfo {

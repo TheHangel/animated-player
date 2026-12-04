@@ -1,14 +1,22 @@
 pluginManagement {
     repositories {
+        maven {
+            // RetroFuturaGradle
+            url = 'https://nexus.gtnewhorizons.com/repository/public/'
+            mavenContent {
+                includeGroup 'com.gtnewhorizons'
+                includeGroup 'com.gtnewhorizons.retrofuturagradle'
+            }
+        }
         gradlePluginPortal()
-        maven { url = 'https://maven.neoforged.net/releases' }
-        maven { url = 'https://maven.fabricmc.net/' }
+        mavenCentral()
     }
 }
 
 plugins {
-    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.9.0'
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
 }
 
 rootProject.name = 'animatedplayer'
-include 'common', 'neoforge', 'fabric'
+// 1.12.2: Forge only. The shared code stays in common/, compiled into the forge jar.
+include 'forge'
