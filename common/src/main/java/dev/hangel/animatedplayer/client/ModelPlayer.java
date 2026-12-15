@@ -24,6 +24,11 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.SwingAnimationType;
+import net.minecraft.world.item.component.KineticWeapon;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.entity.LivingEntity;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -51,6 +56,13 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
     public boolean itemPoseRight = true;
     /** Crossbow loading progress, 0 to 1. */
     public float itemPoseProgress;
+    /** Arms in vanilla's spear pose (spear held, or stabbing), [0] right, [1] left (see {@link #animateSpear}). */
+    private final boolean[] spearArm = new boolean[2];
+    /** Ticks a spear has been charged (use held) by each arm, 0 when not charging. */
+    private final float[] spearUseTicks = new float[2];
+    private final KineticWeapon[] spearWeapon = new KineticWeapon[2];
+    /** Arm doing a stab attack (spear swing instead of the 1.7.10 punch): 0 right, 1 left, -1 none. */
+    private int stabArm = -1;
 
     public enum ItemPose {
         NONE, CROSSBOW_CHARGE, CROSSBOW_HOLD, SPYGLASS, HORN
@@ -607,6 +619,7 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
         this.entity = entity;
         this.poseData = PlayerData.getPlayerData(entity);
         this.prepare(entity, extra.animatedplayer$getPartialTick());
+        this.readSpear(state);
         this.foodLevel = entity.getFoodData().getFoodLevel();
         this.ridingMob = entity.getVehicle() instanceof Mob;
         if (entity.getVehicle() instanceof AbstractBoat boat && boat.getControllingPassenger() == entity) {
@@ -627,6 +640,37 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
         }
     }
 
+    /** Spear poses as vanilla decided them for this state (AvatarRenderer#getArmPose). */
+    private void readSpear(AvatarRenderState state) {
+        this.clearSpear();
+        for (int i = 0; i < 2; i++) {
+            HumanoidArm arm = i == 0 ? HumanoidArm.RIGHT : HumanoidArm.LEFT;
+            if (state.getArmPose(arm) != HumanoidModel.ArmPose.SPEAR) {
+                continue;
+            }
+            this.spearArm[i] = true;
+            this.spearUseTicks[i] = state.ticksUsingItem(arm);
+            this.spearWeapon[i] = state.getUseItemStackForArm(arm).get(DataComponents.KINETIC_WEAPON);
+        }
+        LivingEntity.SwingDescription swing = state.currentSwing;
+        if (swing != null && swing.animation().type() == SwingAnimationType.STAB) {
+            this.stabArm = swing.hand().asArm(state.mainArm) == HumanoidArm.RIGHT ? 0 : 1;
+        }
+    }
+
+    private void clearSpear() {
+        for (int i = 0; i < 2; i++) {
+            this.spearArm[i] = false;
+            this.spearUseTicks[i] = 0.0F;
+            this.spearWeapon[i] = null;
+        }
+        this.stabArm = -1;
+    }
+
+    private boolean holdsSpear() {
+        return this.spearArm[0] || this.spearArm[1];
+    }
+
     /** The settings screen preview: posed from the preview's own inputs (no player entity). */
     private void applyPreview(AnimatedState.Preview p) {
         this.entity = null;
@@ -645,11 +689,13 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
      * root part. False to let vanilla draw its parts (vanilla pose).
      */
     private boolean renderAnimated(PoseStack poseStack, VertexConsumer consumer, int light, int overlay, int color) {
-        if (this.poseData == null) {
-            return true;
-        }
+        // Checked first: an avatar that is not a player (mannequin) is drawn the vanilla way even before any player
+        // was posed by this model (it was drawn invisible then, poseData being still unset).
         if (this.vanillaPose) {
             return false;
+        }
+        if (this.poseData == null) {
+            return true;
         }
         if (!this.isArmor) {
             this.applyVanillaVisibility();
@@ -786,6 +832,7 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
         this.heldItemRight = holdingItem ? 1 : 0;
         this.aimedBow = 0;
         this.chargingSpear = false;
+        this.clearSpear();
         this.itemPose = ItemPose.NONE;
         this.limbSwing = limbSwing;
         this.limbSwingAmount = limbSwingAmount;
@@ -858,7 +905,7 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
      */
     private void applyIntensity() {
         float k = ModSettings.INTENSITY.get() / 100.0F;
-        if (k == 1.0F || this.aimedBow > 0 || this.chargingSpear || this.itemPose != ItemPose.NONE || this.riding) {
+        if (k == 1.0F || this.aimedBow > 0 || this.chargingSpear || this.itemPose != ItemPose.NONE || this.holdsSpear() || this.riding) {
             return;
         }
         multiplyAngles(k, this.pelvis, this.chest, this.head);
@@ -1008,6 +1055,58 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
             default -> {
             }
         }
+    }
+
+    /**
+     * Not in 1.7.10 (no spears), vanilla's SPEAR arm pose: the arm holding a spear points it where the player looks,
+     * whatever the body does (leaning while sprinting, lying while swimming or gliding: vanilla's fixed swim offset
+     * becomes the actual tilt of the mod's chest), then rises and sways while charging.
+     */
+    private void animateSpear(float facePitch, float faceYaw) {
+        if (!this.holdsSpear()) {
+            return;
+        }
+        float bodyTilt = this.pelvis.rotateAngleX + this.chest.rotateAngleX;
+        for (int i = 0; i < 2; i++) {
+            if (!this.spearArm[i]) {
+                continue;
+            }
+            float side = i == 0 ? 1.0F : -1.0F;
+            ModelRenderer arm = i == 0 ? this.arm1 : this.arm2;
+            ModelRenderer forearm = i == 0 ? this.forearm1 : this.forearm2;
+            resetAngles(arm, forearm);
+            float x = Mth.clamp(facePitch - PI / 2 + 0.8F - bodyTilt, -120.0F * SpearPose.DEG, 30.0F * SpearPose.DEG);
+            float y = Mth.clamp(faceYaw - 0.1F * side - this.chest.rotateAngleY, -60.0F * SpearPose.DEG, 60.0F * SpearPose.DEG);
+            float z = 0.05F * side;
+            KineticWeapon weapon = this.spearWeapon[i];
+            if (this.spearUseTicks[i] > 0.0F && weapon != null) {
+                float[] charge = SpearPose.chargeOffsets(weapon, this.spearUseTicks[i], side);
+                x += charge[0];
+                y += charge[1];
+                z += charge[2];
+            }
+            arm.rotateAngleX = x;
+            arm.rotateAngleY = y;
+            arm.rotateAngleZ = z;
+            // Nearly straight: the spear is held out, the elbow only slightly bent.
+            forearm.rotateAngleX = -0.15F;
+        }
+    }
+
+    /**
+     * Stab attack (spears' swing animation) instead of the 1.7.10 punch, as SpearAnimations#thirdPersonAttackHand:
+     * the arm is pulled back with the elbow bent and the shoulder turned away, then thrust forward straight.
+     */
+    private void animateStab(float swing) {
+        float side = this.stabArm == 0 ? 1.0F : -1.0F;
+        ModelRenderer arm = this.stabArm == 0 ? this.arm1 : this.arm2;
+        ModelRenderer forearm = this.stabArm == 0 ? this.forearm1 : this.forearm2;
+        float prepare = SpearPose.stabPrepare(swing);
+        float attack = SpearPose.stabAttack(swing);
+        float retract = SpearPose.stabRetract(swing);
+        arm.rotateAngleX += (90.0F * prepare - 120.0F * attack + 30.0F * retract) * SpearPose.DEG;
+        forearm.rotateAngleX -= 0.9F * Math.max(0.0F, prepare - attack);
+        this.chest.rotateAngleY += side * (PI / 12) * (prepare - 1.6F * attack + 0.6F * retract);
     }
 
     public static void resetAngles(ModelRenderer... boxes) {
@@ -1446,9 +1545,12 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
         }
 
         this.animateItemPose(facePitch, faceYaw);
+        this.animateSpear(facePitch, faceYaw);
 
         float onGround = this.attackTime;
-        if (onGround > 1.0E-4F) {
+        if (onGround > 1.0E-4F && this.stabArm >= 0) {
+            this.animateStab(onGround);
+        } else if (onGround > 1.0E-4F) {
             resetAngles(this.arm1);
             this.arm1.rotateAngleX = 0.1F;
             this.arm1.rotateAngleZ = 0.1F;

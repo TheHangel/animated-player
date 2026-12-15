@@ -110,6 +110,12 @@ public final class DebugHarness {
             configTour();
         } else if ("compat".equals(scenario)) {
             compatTour();
+        } else if ("mannequin".equals(scenario)) {
+            mannequinTour();
+        } else if ("spear".equals(scenario)) {
+            spearTour();
+        } else if ("mounts".equals(scenario)) {
+            mountsTour();
         } else {
             fullTour();
         }
@@ -674,6 +680,211 @@ public final class DebugHarness {
             cmd("ride @s dismount");
             cmd("kill @e[type=boat]");
             mc().stop();
+        });
+    }
+
+    /** Flat grass area around the origin, everything else cleared (mounts, spear and mannequin scenarios). */
+    private static void flatArena() {
+        DebugCompat.hideGui(true);
+        cmd("gamerule advance_time false");
+        cmd("time set 6000");
+        // Left over from an earlier run: moved out of sight first, so their death puffs are not in the shots.
+        cmd("tp @e[type=!player] 0 -200 0");
+        cmd("kill @e[type=!player]");
+        cmd("clear @s");
+        cmd("fill -12 -61 -12 12 -45 40 air");
+        cmd("fill -12 -63 -12 12 -62 40 grass_block");
+        cmd("tp @s 0 -61 0 0 0");
+        fly(false);
+    }
+
+    private static void sideCamera(double distance) {
+        sideDistance = distance;
+        mc().options.setCameraType(CameraType.FIRST_PERSON);
+        if (sideCam == null) {
+            sideCam = new ArmorStand(EntityTypes.ARMOR_STAND, mc().level);
+        }
+    }
+
+    private static void ownCamera(CameraType type) {
+        sideCam = null;
+        mc().setCameraEntity(mc().player);
+        mc().options.setCameraType(type);
+    }
+
+    /**
+     * Mannequins (player-like entities, not players) are drawn the vanilla way. Looked at first in first person,
+     * so no player was posed by the renderer yet: they used to be invisible then.
+     */
+    private static void mannequinTour() {
+        after(20, () -> {
+            flatArena();
+            cmd("summon mannequin 0 -61 3 {Rotation:[180f,0f]}");
+            cmd("summon mannequin 1.5 -61 3 {Rotation:[180f,0f],profile:{texture:\"minecraft:entity/player/slim/alex\",model:\"slim\"}}");
+            mc().options.setCameraType(CameraType.FIRST_PERSON);
+        });
+        after(20, () -> shot("m01_mannequins_first_person"));
+        after(2, () -> {
+            cmd("item replace entity @e[type=mannequin,limit=1,sort=nearest] weapon.mainhand with iron_sword");
+            cmd("item replace entity @e[type=mannequin,limit=1,sort=nearest] armor.head with iron_helmet");
+            cmd("tp @s 0.75 -61 -1 0 0");
+            ownCamera(CameraType.THIRD_PERSON_BACK);
+        });
+        after(15, () -> shot("m02_mannequins_with_player"));
+        after(2, () -> ModSettings.ENABLED.set(false));
+        after(10, () -> shot("m03_mod_off"));
+        after(2, () -> {
+            ModSettings.ENABLED.set(true);
+            cmd("kill @e[type=mannequin]");
+            mc().stop();
+        });
+    }
+
+    /** Spear held, charged (use held) and stabbing (attack), on foot then on a horse. */
+    private static void spearTour() {
+        after(20, () -> {
+            flatArena();
+            cmd("item replace entity @s weapon.mainhand with iron_spear");
+            sideCamera(3.0);
+        });
+        spearSequence("s");
+        // Same frames the vanilla way, to compare.
+        after(2, () -> ModSettings.ENABLED.set(false));
+        spearSequence("v");
+        after(2, () -> ModSettings.ENABLED.set(true));
+        after(2, () -> ownCamera(CameraType.THIRD_PERSON_FRONT));
+        after(10, () -> shot("s02_front_hold"));
+        after(2, () -> mc().player.setXRot(-30.0F));
+        after(5, () -> shot("s03_front_hold_look_up"));
+        after(2, () -> {
+            mc().player.setXRot(0.0F);
+            sideCamera(3.0);
+            press(mc().options.keyUp, true);
+        });
+        after(15, () -> shot("s04_side_walk"));
+        after(2, () -> {
+            stopMoving();
+            ownCamera(CameraType.THIRD_PERSON_FRONT);
+        });
+        // A spear only attacks once charged enough (minimum attack charge).
+        after(40, DebugHarness::attack);
+        // The swing shows from the third tick (it starts when the server answers).
+        after(4, () -> shot("s12_front_stab"));
+        // Off hand spear, empty main hand.
+        after(10, () -> {
+            cmd("item replace entity @s weapon.mainhand with air");
+            cmd("item replace entity @s weapon.offhand with iron_spear");
+        });
+        after(10, () -> shot("s13_front_offhand"));
+        // Mounted charge, the spear's main use.
+        after(2, () -> {
+            cmd("item replace entity @s weapon.offhand with air");
+            cmd("item replace entity @s weapon.mainhand with iron_spear");
+            cmd("summon horse 0 -61 0 {NoAI:1b,Tame:1b,equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}");
+        });
+        after(10, () -> cmd("ride @s mount @e[type=horse,limit=1,sort=nearest]"));
+        after(10, () -> sideCamera(4.0));
+        after(10, () -> shot("s14_side_horse_hold"));
+        after(2, () -> press(mc().options.keyUse, true));
+        after(15, () -> shot("s15_side_horse_charge"));
+        after(2, () -> {
+            press(mc().options.keyUse, false);
+            cmd("ride @s dismount");
+            cmd("kill @e[type=horse]");
+            // Swimming with a spear (vanilla keeps the spear arm pointing ahead).
+            cmd("fill -6 -64 -6 6 -59 40 water");
+            cmd("tp @s 0 -60 0 0 0");
+            sideCamera(3.0);
+        });
+        after(10, () -> {
+            press(mc().options.keySprint, true);
+            press(mc().options.keyUp, true);
+        });
+        after(30, () -> shot("s16_side_swim"));
+        after(2, () -> {
+            stopMoving();
+            cmd("fill -6 -64 -6 6 -59 40 air");
+            cmd("fill -6 -63 -6 6 -62 40 grass_block");
+            cmd("clear @s");
+            mc().stop();
+        });
+    }
+
+    /** Side view: spear held, charged, then a stab in several frames ({@code prefix} names the shots). */
+    private static void spearSequence(String prefix) {
+        after(20, () -> shot(prefix + "01_side_hold"));
+        after(2, () -> press(mc().options.keyUse, true));
+        after(4, () -> shot(prefix + "05_side_charge_raise"));
+        after(10, () -> shot(prefix + "06_side_charge_held"));
+        after(30, () -> shot(prefix + "07_side_charge_sway"));
+        after(2, () -> press(mc().options.keyUse, false));
+        // A spear only attacks once charged enough (minimum attack charge).
+        after(40, DebugHarness::attack);
+        after(1, () -> shot(prefix + "08_side_stab_a"));
+        after(1, () -> shot(prefix + "09_side_stab_b"));
+        after(2, () -> shot(prefix + "10_side_stab_c"));
+        after(4, () -> shot(prefix + "11_side_stab_d"));
+    }
+
+    /**
+     * Every rideable entity: the 1.7.10 pose on a mob (vehicle is a Mob), the sitting pose otherwise (boats,
+     * minecart). Side view, the camera moved away for the big ones; the swimming mounts last, in a closed tank.
+     */
+    private static void mountsTour() {
+        after(20, () -> {
+            flatArena();
+            // Some mounts are monsters (camel husk, zombie nautilus): gone in peaceful. No other monster wanted.
+            cmd("gamerule spawn_monsters false");
+            cmd("difficulty easy");
+            sideCamera(3.5);
+        });
+        String saddle = "equipment:{saddle:{id:\"minecraft:saddle\",count:1}}";
+        mount("horse", "Tame:1b," + saddle, 3.5, false);
+        mount("donkey", "Tame:1b," + saddle, 3.5, false);
+        mount("mule", "Tame:1b," + saddle, 3.5, false);
+        mount("skeleton_horse", "Tame:1b," + saddle, 3.5, false);
+        mount("zombie_horse", "Tame:1b," + saddle, 3.5, false);
+        mount("camel", "Tame:1b," + saddle, 4.5, false);
+        mount("camel_husk", "Tame:1b," + saddle, 4.5, false);
+        mount("llama", "Tame:1b", 3.5, false);
+        mount("trader_llama", "Tame:1b", 3.5, false);
+        mount("pig", saddle, 3.0, false);
+        mount("strider", saddle, 3.5, false);
+        mount("happy_ghast", "equipment:{body:{id:\"minecraft:white_harness\",count:1}}", 5.0, false);
+        mount("oak_boat", "", 3.0, false);
+        mount("oak_chest_boat", "", 3.0, false);
+        mount("bamboo_raft", "", 3.0, false);
+        mount("minecart", "", 3.0, false);
+        after(5, () -> {
+            // Glass tank, so the water stays in.
+            cmd("fill -7 -62 -7 7 -54 7 glass");
+            cmd("fill -6 -61 -6 6 -55 6 water");
+        });
+        mount("nautilus", "Tame:1b," + saddle, 3.5, true);
+        mount("zombie_nautilus", "Tame:1b," + saddle, 3.5, true);
+        after(5, () -> {
+            cmd("fill -7 -62 -7 7 -54 7 air");
+            cmd("fill -7 -62 -7 7 -62 7 grass_block");
+            cmd("difficulty peaceful");
+            cmd("gamerule spawn_monsters true");
+            mc().stop();
+        });
+    }
+
+    private static void mount(String type, String nbt, double camDistance, boolean underwater) {
+        after(5, () -> {
+            double y = underwater ? -59 : -61;
+            cmd("tp @s 0 " + y + " 0 0 0");
+            cmd("summon " + type + " 0 " + y + " 0 {NoAI:1b,PersistenceRequired:1b,Rotation:[0f,0f]" + (nbt.isEmpty() ? "" : "," + nbt) + "}");
+        });
+        after(10, () -> cmd("ride @s mount @e[type=" + type + ",limit=1,sort=nearest]"));
+        after(5, () -> sideCamera(camDistance));
+        after(15, () -> shot("r_" + type));
+        after(2, () -> {
+            cmd("ride @s dismount");
+            // Moved out of sight before it dies, so its death puff is not in the next shot.
+            cmd("tp @e[type=" + type + "] 0 -200 0");
+            cmd("kill @e[type=" + type + "]");
         });
     }
 
