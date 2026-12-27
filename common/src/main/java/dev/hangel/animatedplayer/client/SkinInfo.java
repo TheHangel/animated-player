@@ -7,9 +7,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.client.renderer.texture.SimpleTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import dev.hangel.animatedplayer.AnimatedPlayer;
@@ -79,6 +76,25 @@ public final class SkinInfo implements ModelBox.SkinPixels {
         CACHE.remove(location);
     }
 
+    /**
+     * Skin-sized images uploaded as textures, by texture id (see MixinTextureResources): skins made in memory,
+     * whose pixels cannot be read back from the texture any more.
+     */
+    private static final Map<Identifier, SkinInfo> UPLOADED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Called for every image uploaded as a texture, labelled with its texture id (render thread). */
+    public static void onImageUploaded(java.util.function.Supplier<String> label, NativeImage image) {
+        if (image.getWidth() != 64 || image.getHeight() != 64 && image.getHeight() != 32) {
+            return;
+        }
+        Identifier location = Identifier.tryParse(label.get());
+        if (location == null || DOWNLOADED.containsKey(location)) {
+            return;
+        }
+        UPLOADED.put(location, new SkinInfo(FaceFeatures.read(image), image));
+        CACHE.remove(location);
+    }
+
     /** Info for a skin texture, or null while it is not loaded yet. */
     public static SkinInfo get(Identifier location) {
         SkinInfo cached = CACHE.get(location);
@@ -87,14 +103,12 @@ public final class SkinInfo implements ModelBox.SkinPixels {
         }
         SkinInfo info = DOWNLOADED.get(location);
         if (info == null) {
-            AbstractTexture texture = ((dev.hangel.animatedplayer.mixin.TextureManagerAccessor) Minecraft.getInstance().getTextureManager()).animatedplayer$getTextures().get(location);
-            if (texture instanceof DynamicTexture dynamic && dynamic.getPixels() != null) {
-                // A skin made in memory (another mod's, or one that was not downloaded through the game).
-                info = new SkinInfo(FaceFeatures.read(dynamic.getPixels()), dynamic.getPixels());
-            } else if (texture == null || texture instanceof SimpleTexture) {
-                // Resource skins (default skins, the mod's copies of them), loaded or not yet drawn.
-                info = readResource(location);
-            }
+            // A skin made in memory (another mod's, or one that was not downloaded through the game).
+            info = UPLOADED.get(location);
+        }
+        if (info == null) {
+            // Resource skins (default skins, the mod's copies of them), loaded or not yet drawn.
+            info = readResource(location);
         }
         if (info != null) {
             CACHE.put(location, info);

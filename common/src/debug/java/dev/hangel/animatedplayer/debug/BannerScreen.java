@@ -7,7 +7,6 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -49,20 +48,20 @@ final class BannerScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
         graphics.fill(0, 0, this.width, this.height, 0xFF101418);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        this.extractBackground(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        this.extractBackground(graphics);
         int[] a = this.area();
         int x = a[0], y = a[1], w = a[2], h = a[3];
         if (this.background == null) {
             this.background = Identifier.fromNamespaceAndPath("animatedplayer", "debug/banner_bg_" + Integer.toHexString(this.raysColor));
-            Minecraft.getInstance().getTextureManager().register(this.background, new DynamicTexture(() -> "animatedplayer_debug", sunburst(this.raysColor, this.edgeColor)));
+            DebugCompat.registerImage(this.background, sunburst(this.raysColor, this.edgeColor));
         }
-        graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, this.background, x, y, 0.0F, 0.0F, w, h, w, h);
+        graphics.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, this.background, x, y, 0.0F, 0.0F, w, h, w, h);
         graphics.fillGradient(x, y + h - h / 8, x + w, y + h, 0x00000000, 0x40000000);
 
         int n = this.players.size();

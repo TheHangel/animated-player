@@ -277,9 +277,9 @@ public final class PlayerPreview {
             headPitch = 0.0F;
         } else {
             // Same mapping as the inventory player: the head turns towards the mouse.
-            headYaw = Mth.clamp((float) Math.atan((cx - mouseX) / 40.0F) * 40.0F, -60.0F, 60.0F)
+            headYaw = Math.clamp((float) Math.atan((cx - mouseX) / 40.0F) * 40.0F, -60.0F, 60.0F)
                     * Mth.cos((this.yaw - 180.0F) * Mth.DEG_TO_RAD);
-            headPitch = Mth.clamp(-(float) Math.atan((cy - size * 0.9F - mouseY) / 40.0F) * 20.0F, -30.0F, 30.0F);
+            headPitch = Math.clamp(-(float) Math.atan((cy - size * 0.9F - mouseY) / 40.0F) * 20.0F, -30.0F, 30.0F);
         }
         float swing = Mth.lerp(partialTick, this.prevLimbSwing, this.limbSwing);
         float amount = Mth.lerp(partialTick, this.prevLimbAmount, this.limbAmount);

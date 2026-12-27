@@ -11,7 +11,7 @@
     "MixinHumanoidArmorLayer",
     "MixinModelPart",
     "MixinSkinTextureDownloader",
-    "TextureManagerAccessor"
+    "MixinTextureResources"
   ],
   "injectors": {
     "defaultRequire": 1

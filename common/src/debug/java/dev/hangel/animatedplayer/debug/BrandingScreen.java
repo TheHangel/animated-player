@@ -4,7 +4,6 @@ import dev.hangel.animatedplayer.config.PlayerPreview;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -44,13 +43,13 @@ final class BrandingScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
         graphics.fill(0, 0, this.width, this.height, 0xFF101418);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        this.extractBackground(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        this.extractBackground(graphics);
         int[] a = this.area();
         int x = a[0], y = a[1], w = a[2], h = a[3];
         // Diagonal-ish gradient: deep teal to indigo, like a Minecraft night sky.
@@ -94,17 +93,17 @@ final class BrandingScreen extends Screen {
                         this.style == Style.GRASS ? "textures/block/grass_block_side.png" : "textures/block/stone.png");
                 // Big pixels: 4 blocks across, tiled (block textures repeat).
                 int tile = Math.max(1, w / 4);
-                graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, block, x, y, 0.0F, 0.0F, w, h, tile, tile);
+                graphics.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, block, x, y, 0.0F, 0.0F, w, h, tile, tile);
                 graphics.fillGradient(x, y, x + w, y + h, this.topColor, this.bottomColor);
             }
             default -> {
                 if (this.backgroundStyle != this.style) {
                     NativeImage image = generate(this.style, this.topColor, this.bottomColor);
                     this.backgroundTexture = Identifier.fromNamespaceAndPath("animatedplayer", "debug/brand_bg_" + this.style.name().toLowerCase(java.util.Locale.ROOT));
-                    Minecraft.getInstance().getTextureManager().register(this.backgroundTexture, new DynamicTexture(() -> "animatedplayer_debug", image));
+                    DebugCompat.registerImage(this.backgroundTexture, image);
                     this.backgroundStyle = this.style;
                 }
-                graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, this.backgroundTexture, x, y, 0.0F, 0.0F, w, h, w, h);
+                graphics.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, this.backgroundTexture, x, y, 0.0F, 0.0F, w, h, w, h);
             }
         }
     }

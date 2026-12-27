@@ -252,7 +252,7 @@ public final class DebugHarness {
             // Skins made in memory by other mods: a dynamic texture holding the image.
             try (java.io.InputStream in = java.nio.file.Files.newInputStream(file.toPath())) {
                 com.mojang.blaze3d.platform.NativeImage image = com.mojang.blaze3d.platform.NativeImage.read(in);
-                mc().getTextureManager().register(location, new net.minecraft.client.renderer.texture.DynamicTexture(() -> "apdebug", image));
+                DebugCompat.registerImage(location, image);
             } catch (java.io.IOException e) {
                 System.out.println("[AnimatedPlayer debug] ERROR: " + e);
             }
@@ -1644,8 +1644,19 @@ public final class DebugHarness {
     /** Only sends commands a mod registered when that mod is loaded, so runs without it stay error-free. */
     private static void cmdIfExists(String root, String command) {
         MinecraftServer server = mc().getSingleplayerServer();
-        if (server != null && server.getCommands().getDispatcher().getRoot().getChild(root) != null) {
-            cmd(command);
+        if (server == null) {
+            return;
+        }
+        try {
+            // 26.4: the command tree is no longer public (CommandBox#dispatcher).
+            java.lang.reflect.Field field = net.minecraft.commands.CommandBox.class.getDeclaredField("dispatcher");
+            field.setAccessible(true);
+            com.mojang.brigadier.CommandDispatcher<?> dispatcher = (com.mojang.brigadier.CommandDispatcher<?>) field.get(server.getCommands().parseBox());
+            if (dispatcher.getRoot().getChild(root) != null) {
+                cmd(command);
+            }
+        } catch (ReflectiveOperationException e) {
+            System.out.println("[AnimatedPlayer debug] ERROR: cannot read the command tree: " + e);
         }
     }
 

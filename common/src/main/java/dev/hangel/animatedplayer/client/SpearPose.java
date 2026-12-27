@@ -16,7 +16,7 @@ final class SpearPose {
     }
 
     static float progress(float time, float start, float end) {
-        return Mth.clamp(Mth.inverseLerp(time, start, end), 0.0F, 1.0F);
+        return Math.clamp(Mth.inverseLerp(time, start, end), 0.0F, 1.0F);
     }
 
     /** Stab attack, as SpearAnimations#thirdPersonAttackHand: wind-up, thrust, then back to the held pose. */

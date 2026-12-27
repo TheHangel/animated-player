@@ -571,7 +571,7 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
                 case CROSSBOW -> {
                     this.itemPose = ItemPose.CROSSBOW_CHARGE;
                     float duration = CrossbowItem.getChargeDuration(used, player);
-                    this.itemPoseProgress = Mth.clamp((player.getTicksUsingItem() + this.partialTick) / duration, 0.0F, 1.0F);
+                    this.itemPoseProgress = Math.clamp((player.getTicksUsingItem() + this.partialTick) / duration, 0.0F, 1.0F);
                 }
                 case SPYGLASS -> this.itemPose = ItemPose.SPYGLASS;
                 case TOOT_HORN -> this.itemPose = ItemPose.HORN;
@@ -1040,14 +1040,14 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
             }
             case SPYGLASS -> {
                 resetAngles(arm, forearm);
-                arm.rotateAngleX = Mth.clamp(facePitch - 1.2F, -2.4F, 0.5F);
+                arm.rotateAngleX = Math.clamp(facePitch - 1.2F, -2.4F, 0.5F);
                 arm.rotateAngleY = faceYaw - 0.5F * side;
                 forearm.rotateAngleX = -1.5F;
             }
             case HORN -> {
                 // Arm almost straight, raised towards the look direction: the horn stays in front of the face.
                 resetAngles(arm, forearm);
-                arm.rotateAngleX = Mth.clamp(facePitch, -1.2F, 1.2F) - 1.45F;
+                arm.rotateAngleX = Math.clamp(facePitch, -1.2F, 1.2F) - 1.45F;
                 arm.rotateAngleY = faceYaw - 0.3F * side;
                 forearm.rotateAngleX = -0.25F;
                 this.head.rotateAngleX -= 0.15F;
@@ -1075,8 +1075,8 @@ public class ModelPlayer extends PlayerModel implements ModelBase {
             ModelRenderer arm = i == 0 ? this.arm1 : this.arm2;
             ModelRenderer forearm = i == 0 ? this.forearm1 : this.forearm2;
             resetAngles(arm, forearm);
-            float x = Mth.clamp(facePitch - PI / 2 + 0.8F - bodyTilt, -120.0F * SpearPose.DEG, 30.0F * SpearPose.DEG);
-            float y = Mth.clamp(faceYaw - 0.1F * side - this.chest.rotateAngleY, -60.0F * SpearPose.DEG, 60.0F * SpearPose.DEG);
+            float x = Math.clamp(facePitch - PI / 2 + 0.8F - bodyTilt, -120.0F * SpearPose.DEG, 30.0F * SpearPose.DEG);
+            float y = Math.clamp(faceYaw - 0.1F * side - this.chest.rotateAngleY, -60.0F * SpearPose.DEG, 60.0F * SpearPose.DEG);
             float z = 0.05F * side;
             KineticWeapon weapon = this.spearWeapon[i];
             if (this.spearUseTicks[i] > 0.0F && weapon != null) {

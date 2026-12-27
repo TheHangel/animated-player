@@ -1,6 +1,9 @@
 package dev.hangel.animatedplayer.debug;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.resources.Identifier;
 
@@ -14,6 +17,14 @@ final class DebugCompat {
         Minecraft mc = Minecraft.getInstance();
         if (mc.gui.hud.isHidden() != hide) {
             mc.gui.hud.toggle();
+        }
+    }
+
+    /** A texture made from an image in memory (26.4: no DynamicTexture any more). The image is not kept. */
+    static void registerImage(Identifier location, NativeImage image) {
+        try (image) {
+            TextureResources texture = TextureResources.from2dImage(location::toString, image);
+            Minecraft.getInstance().getTextureManager().registerProvider(location, new ExternalTextureProvider(texture));
         }
     }
 

@@ -130,8 +130,12 @@ public class SettingsScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        // 26.4: the mouse position and partial tick come with the graphics, no longer as arguments.
+        super.extractRenderState(graphics);
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partialTick = graphics.partialTicks();
         graphics.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
         int x0 = this.previewLeft();
         int x1 = this.width - 8;
@@ -226,7 +230,7 @@ public class SettingsScreen extends Screen {
 
         private int current() {
             int raw = this.option.min + (int) Math.round(this.value * (this.option.max - this.option.min));
-            return Mth.clamp(Math.round(raw / (float) this.option.step) * this.option.step, this.option.min, this.option.max);
+            return Math.clamp(Math.round(raw / (float) this.option.step) * this.option.step, this.option.min, this.option.max);
         }
 
         @Override
@@ -261,7 +265,7 @@ public class SettingsScreen extends Screen {
         /** The option under the mouse or with keyboard focus, if any. */
         ModSettings.Option<?> activeOption() {
             for (Entry entry : this.children()) {
-                if (entry.widget != null && entry.widget.isHoveredOrFocused()) {
+                if (entry.widget != null && (entry.widget.isHovered() || entry.widget.isFocused())) {
                     return entry.option;
                 }
             }
@@ -290,12 +294,12 @@ public class SettingsScreen extends Screen {
             }
 
             @Override
-            public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovering, float partialTick) {
+            public void extractContent(GuiGraphicsExtractor graphics, boolean hovering) {
                 int left = this.getContentX();
                 int top = this.getContentY();
                 if (this.widget != null) {
                     this.widget.setPosition(left, top + 2);
-                    this.widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
+                    this.widget.extractRenderState(graphics);
                 } else {
                     graphics.text(Minecraft.getInstance().font, this.title, left, top + 10, 0xFFFFE070);
                 }

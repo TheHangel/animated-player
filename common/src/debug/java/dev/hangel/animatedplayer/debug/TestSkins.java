@@ -6,7 +6,6 @@ import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.nbt.CompoundTag;
@@ -48,7 +47,7 @@ final class TestSkins {
         img.setPixelABGR(10, 12, 0xFF000000);
         img.setPixelABGR(13, 12, 0xFF000000);
         Identifier location = Identifier.fromNamespaceAndPath(AnimatedPlayer.MODID, "debug/" + name);
-        Minecraft.getInstance().getTextureManager().register(location, new DynamicTexture(() -> "animatedplayer_debug", img));
+        DebugCompat.registerImage(location, img);
         return location;
     }
 
@@ -62,7 +61,7 @@ final class TestSkins {
         face(img, 1, 0, 10, 1, WHITE, false);
         face(img, 11, 0, 10, 1, WHITE, false);
         Identifier location = Identifier.fromNamespaceAndPath(AnimatedPlayer.MODID, "debug/" + name);
-        Minecraft.getInstance().getTextureManager().register(location, new DynamicTexture(() -> "animatedplayer_debug", img));
+        DebugCompat.registerImage(location, img);
         return location;
     }
 
